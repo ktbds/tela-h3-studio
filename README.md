@@ -69,12 +69,12 @@
 ### 测试视频（10 秒 `1792×1024` 二采 A/B 对比）
 
 - **对照组 A（`euler + int8 VAE`，总耗时 `958.7 s`）**：
-  <!-- 在 GitHub 网页编辑器中将 A_euler_int8_pass2_1792x1024.mp4 拖放到此行 -->
-  *(待贴入 GitHub 视频附件链接)*
+
+https://github.com/user-attachments/assets/6d02d2e9-96d0-4da3-ad71-26f984f8087f
 
 - **实验组 B（`er_sde + 原生 fp16 VAE`，总耗时 `1132.6 s`）**：
-  <!-- 在 GitHub 网页编辑器中将 B_ersde_fp16_pass2_1792x1024.mp4 拖放到此行 -->
-  *(待贴入 GitHub 视频附件链接)*
+
+https://github.com/user-attachments/assets/55b91779-350d-4d8c-b83f-6168df5819c4
 
 <details>
 <summary>点击展开：上述 10 秒测试视频使用的完整 6 段结构化 H3 Ref2VA 提示词与核心参数</summary>
