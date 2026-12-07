@@ -6,13 +6,18 @@
 
 ---
 
-## 一、为什么选择 Tela 架构 + 本衍生版？（项目用处与核心优势）
+## 一、为什么 Tela 架构被严重低估？（项目用处与核心优势）
 
-得益于上游 [`sfumato-ai/tela`](https://github.com/sfumato-ai/tela) 的纯 C++20/CUDA 极速推理与流式显存架构，**即使在低配置设备上跑高分辨率也不会很慢**——这使得 **一采（Pass 1）即可直接以接近 1 MP（`1280×736 ≈ 0.94 MP`）的高分辨率起手，二采（Pass 2）只需采用 `1.4×` 这样相对较低的放大倍数精修至 `1792×1024`** 成为现实，从而**大幅减少了传统低分起手+高倍数放大带来的模糊与细节塌陷**。
+目前社区对上游 [`sfumato-ai/tela`](https://github.com/sfumato-ai/tela) 的普遍印象还停留在“**更省显存、更吃内存**”，但真正颠覆性的地方在于它**极致的推理吞吐速度**——可以反过来用速度去**硬堆起手像素量**，抹平高分辨率采样的耗时劣势，实现**分辨率反超的同时总耗时反而更短**：
 
-在实测的 **12 GB 显存（RTX 4070 SUPER）+ 32 GB 内存（配合适量系统虚拟内存）** 环境下，即可做到 **958.7 秒（`euler + int8 VAE`）至 1132.6 秒（`er_sde + 原生 fp16 VAE`）稳定产出 `1792×1024` 的 10 秒（241 帧）二采成片且 0 OOM**——这在传统 ComfyUI 流程上是几乎不可想象的。
+- **告别传统 ComfyUI 的低分硬拉**：在 ComfyUI 里跑高动态打斗视频，往往被迫从 `960×544` 起手再接 `1.6×` 这样夸张的放大倍率，不仅低采样率伪影明显，高倍放大还容易糊；单在 ComfyUI 上跑 `1280p` 的 10 秒视频耗时都远超 1000 秒。
+- **近 1 MP 起手 + `1.4×` 低倍精修**：借助 Tela 的 C++20/CUDA 极速流式架构，**一采（Pass 1）直接用接近 `1 MP`（`1280×736 ≈ 0.94 MP`）起手，二采（Pass 2）只需 `1.4×` 较低倍率精修到 `1792×1024`**，大幅减少放大模糊与动态伪影。
+- **接近 LTX 的效率、碾压 LTX 的画质**：在 **12 GB 显存（RTX 4070 SUPER）+ 32 GB 内存（配合适量虚拟内存）** 下，配合精确噪声步分配 + 蒸馏 Turbo LoRA：
+  - `euler + int8 Video VAE` 仅需 **~959 秒** 跑完完整 `1792×1024` 10 秒（241 帧）二采成片；
+  - 换用 **`er_sde + 原生 fp16 Video VAE`** 涨至 **~1133 秒**（约 18–19 分钟），换来画质明显跃升与高速形变大幅减少。
+  - 12G + 32G 在 **~1000 秒量级硬出 1080p 级 10 秒视频**，效率已经逼近 LTX 架构，而画面质感、物理动态与人物一致性远非 LTX 可比。
 
-在此基础上，本衍生版进一步补齐了原版 `tela` 在画质、多模态与易用性上的关键短板：
+当然，原版 `tela` 目前仍处于非常原始的早期阶段——**没有前端 WebUI，属于“要什么没什么，但真的快”**。因此本衍生版同时改造了 **C++/CUDA 底层引擎** 与 **零依赖本地 WebUI**，把原版在画质、多模态与易用性上的短板一次性补齐：
 1. **缺少 `er_sde` 采样器**：原版只有 `lcm / euler / piflow`，在高动态打斗/高速运动场景下 `euler` 容易出现结构拖影或兵器变形；
 2. **缺少原生 FP16 Video VAE 解码**：原版主打 `int8 / int4` Video VAE 解码，细节偏糊、暗部容易发灰出现量化块；
 3. **缺少 ComfyUI 级多视频/多音频参考控制**：原版 `--ref` 单次渲染仅支持 1 条引导视频 + 1 条音频，且会自动抓取参考视频音轨；
@@ -137,11 +142,48 @@ cmake --build build --parallel
 设置环境变量 `TELA_MODELS` 指向包含以下子目录的模型根目录（或将模型/目录软链放到本仓库根目录下的 `models/`）：
 ```text
 models/
-├── diffusion_models/   # MiniMax-H3 DiT 权重（如 Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors）
-├── text_encoders/      # qwen3vl_32b_minimax_h3_int8_convrot.safetensors + qwen2-tokenizer/
+├── diffusion_models/   # MiniMax-H3 剪枝版 DiT 权重（如 Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors）
+├── text_encoders/      # qwen3vl_32b_minimax_h3_int8_convrot.safetensors（embed_tokens 须为 BF16）+ qwen2-tokenizer/
 ├── vae/                # minimax_h3_video_vae_fp16.safetensors, minimax_h3_audio_vae_fp32.safetensors
 └── loras/              # Turbo / Combat / Motion_Repair / speed_slider 等 LoRA
 ```
+
+> [!IMPORTANT]
+> **⚠️ 文本编码器（Qwen3-VL-32B）必看避坑：不支持直接加载 ComfyUI 的 FP8 权重！**  
+> `tela` 原生 Qwen3-VL 加载器（`native/src/models/qwen3vl/qwen3vl.cpp`）**不直接支持 FP8（`float8_e4m3fn`）格式的文本编码器**，且 `model.embed_tokens.weight` 仅支持 **`BF16`**（或带行缩放的 `INT8`）。
+> - **推荐做法**：直接使用 `tela` 兼容的 `INT8`（`qwen3vl_32b_minimax_h3_int8_convrot.safetensors`）、`INT4` / `NVFP4` 或完整 `BF16` 文本编码器。
+> - **如果你使用的是社区魔改 / 去审查版 FP8 权重**（或仅 `embed_tokens` 为 FP8 的权重）：必须先用下面脚本把 FP8 张量按对应 `scale` 反量化还原回 **`BF16` / `FP16`**（`tela` 内部统一按 `BF16` 读取非量化权重），否则运行时会直接报错退出：
+>
+> ```python
+> # 将含 FP8 张量（含 model.embed_tokens.weight）的 Qwen3-VL safetensors 反量化还原为 BF16
+> import torch
+> from safetensors.torch import load_file, save_file
+>
+> src = "qwen3vl_32b_fp8_input.safetensors"
+> dst = "qwen3vl_32b_minimax_h3_bf16.safetensors"
+>
+> sd = load_file(src, device="cpu")
+> out = {}
+> for k, v in sd.items():
+>     if k.endswith(".weight_scale") or k.endswith(".scale_weight"):
+>         continue
+>     if v.dtype in (torch.float8_e4m3fn, torch.float8_e5m2):
+>         scale_key = k.replace(".weight", ".weight_scale")
+>         if scale_key not in sd:
+>             scale_key = k.replace(".weight", ".scale_weight")
+>         w = v.to(torch.float32)
+>         if scale_key in sd:
+>             w = w * sd[scale_key].to(torch.float32)
+>         out[k] = w.to(torch.bfloat16)
+>     elif k == "model.embed_tokens.weight" and v.dtype != torch.bfloat16:
+>         out[k] = v.to(torch.bfloat16)
+>     else:
+>         out[k] = v
+> save_file(out, dst)
+> print("Done ->", dst)
+> ```
+>
+> *(若你用的是 `int8_convrot` 权重但 `model.embed_tokens.weight` 为 FP8/FP16，只需把该单一张量转为 `torch.bfloat16` 即可保持其余 INT8 权重不变，大幅节省内存。)*
 
 ### 4. 一键启动 WebUI
 ```bat
