@@ -716,7 +716,8 @@ class EmbedReader {
 };
 
 void append_rows(Stack& s, const Tokens& t, std::span<const Picture> pictures, bool is_video,
-                 EmbedReader& embeds, std::span<const std::uint8_t> vision_keep) {
+                 EmbedReader& embeds, std::span<const std::uint8_t> vision_keep,
+                 std::span<const std::pair<Picture, Picture>> video_pairs = {}) {
   const int base = s.rows;
   const auto table = rope(t);
   constexpr std::size_t pairs = head_dim / 2;
@@ -737,7 +738,9 @@ void append_rows(Stack& s, const Tokens& t, std::span<const Picture> pictures, b
         s.rope.insert(s.rope.end(), table.begin() + r * pairs, table.begin() + (r + 1) * pairs);
       });
   for (std::size_t g = 0; g < t.grids.size(); ++g) {
-    if (!is_video) {
+    if (!video_pairs.empty()) {
+      s.spans.push_back({video_pairs[g].first, video_pairs[g].second, t.grids[g]});
+    } else if (!is_video) {
       s.spans.push_back({pictures[g], pictures[g], t.grids[g]});
     } else {
       s.spans.push_back({pictures[std::min(2 * g, pictures.size() - 1)],
@@ -1542,7 +1545,20 @@ Batch encode(Encoder& e, std::span<const Picture> sheets, std::span<const Clip> 
     }
     s.segments.push_back(0);
     for (std::size_t c = first; c < std::min(first + step, clips.size()); ++c) {
-      append_rows(s, tokens[c], clips[c].guide, true, embeds, clips[c].vision_keep);
+      if (!clips[c].extra_videos.empty()) {
+        std::vector<std::pair<Picture, Picture>> vpairs;
+        for (const RefVideoPrompt& rv : clips[c].extra_videos) {
+          const std::size_t n = rv.frames.size();
+          if (n == 0) continue;
+          const std::size_t padded = (n % 2 == 1) ? n + 1 : n;
+          for (std::size_t i = 0; i < padded; i += 2) {
+            vpairs.emplace_back(rv.frames[std::min(i, n - 1)], rv.frames[std::min(i + 1, n - 1)]);
+          }
+        }
+        append_rows(s, tokens[c], {}, true, embeds, clips[c].vision_keep, vpairs);
+      } else {
+        append_rows(s, tokens[c], clips[c].guide, true, embeds, clips[c].vision_keep);
+      }
       s.segments.push_back(s.rows - s.prefix_rows);
     }
     std::vector<std::int32_t> clip_vrows;

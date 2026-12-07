@@ -128,6 +128,94 @@ rms_norm_quant_int4_kernel(const __half* __restrict__ x, const float* __restrict
   rms_norm_quant_int4_128(v, ss, row, norm_w, q_codes, q_scale_gn, scale_stride);
 }
 
+__global__ void __launch_bounds__(128)
+add_scaled_rms_norm_fp16_kernel(__half* __restrict__ x, const __half* __restrict__ y,
+                                const float* __restrict__ scale, const float* __restrict__ next_norm,
+                                __half* __restrict__ norm_out) {
+  const int row = blockIdx.x, tid = threadIdx.x, col0 = tid * 16;
+  uint4* x_vec = reinterpret_cast<uint4*>(x + std::size_t(row) * k_dec_dim + col0);
+  const uint4* y_vec = reinterpret_cast<const uint4*>(y + std::size_t(row) * k_dec_dim + col0);
+  const uint4 x0 = x_vec[0], x1 = x_vec[1], y0 = y_vec[0], y1 = y_vec[1];
+  float sc[16];
+  const float4* sc4 = reinterpret_cast<const float4*>(scale + col0);
+#pragma unroll
+  for (int i = 0; i < 4; ++i) {
+    const float4 f = sc4[i];
+    sc[4 * i] = f.x, sc[4 * i + 1] = f.y, sc[4 * i + 2] = f.z, sc[4 * i + 3] = f.w;
+  }
+
+  float v[16], ss = 0.f;
+  uint4 ox[2];
+#pragma unroll
+  for (int p = 0; p < 2; ++p) {
+    const __half2* xh = reinterpret_cast<const __half2*>(p == 0 ? &x0 : &x1);
+    const __half2* yh = reinterpret_cast<const __half2*>(p == 0 ? &y0 : &y1);
+    __half2* oh = reinterpret_cast<__half2*>(&ox[p]);
+#pragma unroll
+    for (int i = 0; i < 4; ++i) {
+      const float2 xf = __half22float2(xh[i]), yf = __half22float2(yh[i]);
+      const int idx = p * 8 + 2 * i;
+      const __half2 nh2 = __float22half2_rn({fmaf(yf.x, sc[idx], xf.x), fmaf(yf.y, sc[idx + 1], xf.y)});
+      oh[i] = nh2;
+      const float2 nf = __half22float2(nh2);
+      v[idx] = nf.x, v[idx + 1] = nf.y;
+      ss += nf.x * nf.x + nf.y * nf.y;
+    }
+  }
+  x_vec[0] = ox[0];
+  x_vec[1] = ox[1];
+  if (!next_norm || !norm_out) return;
+
+  __shared__ float wbuf[4];
+  const int warp = tid >> 5, lane = tid & 31;
+#pragma unroll
+  for (int off = 16; off > 0; off >>= 1) ss += __shfl_xor_sync(k_all_lanes, ss, off);
+  if (lane == 0) wbuf[warp] = ss;
+  __syncthreads();
+  const float rstd = rsqrtf((wbuf[0] + wbuf[1] + wbuf[2] + wbuf[3]) * (1.f / float(k_dec_dim)) + k_dec_eps);
+
+  const float4* nw4 = reinterpret_cast<const float4*>(next_norm + col0);
+  uint4 on[2];
+#pragma unroll
+  for (int p = 0; p < 2; ++p) {
+    __half2* oh = reinterpret_cast<__half2*>(&on[p]);
+#pragma unroll
+    for (int i = 0; i < 2; ++i) {
+      const float4 nw = nw4[p * 2 + i];
+      const int idx = p * 8 + i * 4;
+      oh[2 * i] = __float22half2_rn({v[idx] * rstd * nw.x, v[idx + 1] * rstd * nw.y});
+      oh[2 * i + 1] = __float22half2_rn({v[idx + 2] * rstd * nw.z, v[idx + 3] * rstd * nw.w});
+    }
+  }
+  uint4* n_vec = reinterpret_cast<uint4*>(norm_out + std::size_t(row) * k_dec_dim + col0);
+  n_vec[0] = on[0];
+  n_vec[1] = on[1];
+}
+
+__global__ void __launch_bounds__(256)
+swiglu_fp16_kernel(const __half* __restrict__ in, __half* __restrict__ out, int rows, int half_cols) {
+  const std::size_t total = std::size_t(rows) * half_cols;
+  const std::size_t i = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i >= total) return;
+  const int row = int(i / half_cols), col = int(i % half_cols);
+  const __half* r = in + std::size_t(row) * (2 * half_cols);
+  const float g = __half2float(r[col]);
+  const float u = __half2float(r[half_cols + col]);
+  out[i] = __float2half_rn((g / (1.f + __expf(-g))) * u);
+}
+
+__global__ void __launch_bounds__(256)
+f16_to_bf16_kernel(const __half* __restrict__ src, __nv_bfloat16* __restrict__ dst, std::size_t n) {
+  const std::size_t i = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i < n) dst[i] = __float2bfloat16_rn(__half2float(src[i]));
+}
+
+__global__ void __launch_bounds__(256)
+bf16_to_f16_kernel(const __nv_bfloat16* __restrict__ src, __half* __restrict__ dst, std::size_t n) {
+  const std::size_t i = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i < n) dst[i] = __float2half_rn(__bfloat162float(src[i]));
+}
+
 }
 
 void launch_add_scaled_norm_quant(int rows, __half* x, const __nv_bfloat16* y, const float* scale,
@@ -149,6 +237,31 @@ void launch_quantize_weight_w4a4(const float* w_f32, int rows, int cols, int gro
 void launch_rms_norm_quant_int4(int rows, const __half* x, const float* norm_w,
                                 std::uint8_t* q_codes, __half* q_scale_gn, int scale_stride, cudaStream_t stream) {
   rms_norm_quant_int4_kernel<<<rows, 256, 0, stream>>>(x, norm_w, q_codes, q_scale_gn, scale_stride);
+  CUDA_CHECK(cudaGetLastError());
+}
+
+void launch_add_scaled_norm_fp16(int rows, __half* x, const __half* y, const float* scale,
+                                 const float* next_norm, __half* norm_out, cudaStream_t stream) {
+  add_scaled_rms_norm_fp16_kernel<<<rows, 128, 0, stream>>>(x, y, scale, next_norm, norm_out);
+  CUDA_CHECK(cudaGetLastError());
+}
+
+void launch_swiglu_fp16(const __half* in, __half* out, int rows, int half_cols, cudaStream_t stream) {
+  const std::size_t n = std::size_t(rows) * half_cols;
+  if (n == 0) return;
+  swiglu_fp16_kernel<<<blocks_for(n, 256), 256, 0, stream>>>(in, out, rows, half_cols);
+  CUDA_CHECK(cudaGetLastError());
+}
+
+void launch_f16_to_bf16(const __half* src, __nv_bfloat16* dst, std::size_t n, cudaStream_t stream) {
+  if (n == 0) return;
+  f16_to_bf16_kernel<<<blocks_for(n, 256), 256, 0, stream>>>(src, dst, n);
+  CUDA_CHECK(cudaGetLastError());
+}
+
+void launch_bf16_to_f16(const __nv_bfloat16* src, __half* dst, std::size_t n, cudaStream_t stream) {
+  if (n == 0) return;
+  bf16_to_f16_kernel<<<blocks_for(n, 256), 256, 0, stream>>>(src, dst, n);
   CUDA_CHECK(cudaGetLastError());
 }
 

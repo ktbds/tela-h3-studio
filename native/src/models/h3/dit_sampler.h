@@ -22,6 +22,9 @@ void evaluate_with_capture(Model& model, const Request& request, int step, const
 void step_euler(const Request& request, const Latents& latents, int step, const float* denoised, float* x,
                 cudaStream_t stream);
 
+void step_er_sde(const Request& request, const Latents& latents, int step, const float* denoised, float* x,
+                 cudaStream_t stream, bool upload_noise = true, int stage_idx = -1);
+
 struct ContextWindow {
   layout::Layout layout;
   std::vector<float> cond_video;

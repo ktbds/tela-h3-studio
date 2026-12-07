@@ -85,7 +85,8 @@ void init_render_tables(Model& model, const Request& request, const plan::Settin
 int noise_count(Sampler sampler, int steps) {
   if (steps < 1) throw std::runtime_error("sampler: steps must be at least 1, got " + std::to_string(steps));
   switch (sampler) {
-    case Sampler::lcm: return steps - 1;
+    case Sampler::lcm:
+    case Sampler::er_sde: return steps - 1;
     case Sampler::euler:
     case Sampler::piflow: return 0;
   }
@@ -93,6 +94,16 @@ int noise_count(Sampler sampler, int steps) {
 }
 
 namespace {
+
+int step_noise_gpu_slots(Sampler sampler, int steps) {
+  switch (sampler) {
+    case Sampler::lcm: return std::max(0, steps - 1);
+    case Sampler::er_sde: return steps > 1 ? 1 : 0;
+    case Sampler::euler:
+    case Sampler::piflow: return 0;
+  }
+  return 0;
+}
 
 float sigma_at(const Request& request, int index) {
   if (index < 0 || std::size_t(index) >= request.sigmas.size())
@@ -134,6 +145,7 @@ void run_step(const Request& request, const Latents& latents, int step, const fl
               cudaStream_t stream) {
   switch (request.sampler) {
     case Sampler::lcm: step_lcm(request, latents, step, denoised, x, stream); return;
+    case Sampler::er_sde: step_er_sde(request, latents, step, denoised, x, stream); return;
     case Sampler::euler:
     case Sampler::piflow: step_euler(request, latents, step, denoised, x, stream); return;
   }
@@ -345,11 +357,13 @@ void upload_request_inputs(Model& model, const Request& request, int steps, cuda
               request.mask_video.empty() ? std::vector<float>(video_floats, 1.f) : request.mask_video,
               request.mask_audio.empty() ? std::vector<float>(floats - video_floats, 1.f) : request.mask_audio);
   }
-  const int needed_noises = noise_count(request.sampler, steps);
-  for (int i = 0; i < needed_noises && std::size_t(i) < request.step_noise_video.size(); ++i) {
-    const std::vector<float> empty_a;
-    upload_va(latents.step_noise + std::size_t(i) * floats, request.step_noise_video[i],
-              std::size_t(i) < request.step_noise_audio.size() ? request.step_noise_audio[i] : empty_a);
+  if (request.sampler == Sampler::lcm) {
+    const int needed_noises = noise_count(request.sampler, steps);
+    for (int i = 0; i < needed_noises && std::size_t(i) < request.step_noise_video.size(); ++i) {
+      const std::vector<float> empty_a;
+      upload_va(latents.step_noise + std::size_t(i) * floats, request.step_noise_video[i],
+                std::size_t(i) < request.step_noise_audio.size() ? request.step_noise_audio[i] : empty_a);
+    }
   }
   upload(b.text_states, request.text, stream);
   upload(b.cond_video, request.cond_video, stream);
@@ -538,7 +552,11 @@ PreparedLayout size_dit_buffers(Model& model, const Request& request, const plan
   slots.add(b.latents.noise, floats, setup, head);
   slots.add(b.latents.clean, floats, setup, head);
   slots.add(b.latents.mask, has_mask ? floats : 0, setup, head);
-  slots.add(b.latents.step_noise, std::size_t(noise_count(request.sampler, steps)) * floats, setup, head);
+  slots.add(b.latents.step_noise, std::size_t(step_noise_gpu_slots(request.sampler, steps)) * floats, setup, head);
+  if (request.sampler == Sampler::er_sde) {
+    slots.add(b.latents.er_old_denoised, floats, setup, head);
+    slots.add(b.latents.er_old_denoised_d, floats, setup, head);
+  }
   slots.add(b.text_states, std::size_t(text) * text_dim, setup, inputs);
   slots.add(b.cond_video, request.cond_video.size(), setup, head);
   slots.add(b.cond_audio, request.cond_audio.size(), setup, head);
@@ -814,6 +832,28 @@ void step_euler(const Request& request, const Latents& latents, int step, const 
   const float sigma = sigma_at(request, step);
   const float sigma_next = sigma_at(request, step + 1);
   steps::euler(denoised, x, latents.floats, sigma, sigma_next, stream);
+}
+
+void step_er_sde(const Request& request, const Latents& latents, int step, const float* denoised, float* x,
+                 cudaStream_t stream, bool upload_noise, int stage_idx) {
+  (void)sigma_at(request, step);
+  (void)sigma_at(request, step + 1);
+  const int st_idx = stage_idx >= 0 ? stage_idx : step;
+  const steps::ErSdeCoeffs c = steps::er_sde_coeffs(request.sigmas.data(), step, st_idx, request.shift_video);
+  const float* noise_ptr = nullptr;
+  if (c.stage > 0 && c.c_noise > 0.f) {
+    if (upload_noise) {
+      if (step < 0 || std::size_t(step) >= request.step_noise_video.size())
+        throw std::runtime_error("step_er_sde: step " + std::to_string(step) + " has no step noise (the request has " +
+                                 std::to_string(request.step_noise_video.size()) + ")");
+      detail::upload(latents.step_noise, request.step_noise_video[step], stream);
+      if (latents.floats > latents.video_floats && std::size_t(step) < request.step_noise_audio.size()) {
+        detail::upload(latents.step_noise + latents.video_floats, request.step_noise_audio[step], stream);
+      }
+    }
+    noise_ptr = latents.step_noise;
+  }
+  steps::er_sde(denoised, noise_ptr, x, latents.er_old_denoised, latents.er_old_denoised_d, latents.floats, c, stream);
 }
 
 void prepare(Model& model, const Request& request, const plan::Settings& attention, std::size_t stage_bytes,

@@ -79,6 +79,24 @@ struct RefModBlock {
   int t = 1, h = 0, w = 0;
   std::vector<float> latent;
 };
+struct MultiRefBlock {
+  enum class Kind : std::uint8_t { video, audio };
+  Kind kind = Kind::video;
+  std::vector<float> video_latent;
+  int t = 0, h = 0, w = 0;
+  std::vector<float> audio_latent;
+  int audio_t = 0;
+};
+struct MultiRefPromptVideo {
+  std::vector<std::uint8_t> rgb;
+  int frames = 0, width = 0, height = 0;
+  bool has_audio = false;
+};
+struct MultiRefPromptInputs {
+  std::vector<MultiRefPromptVideo> videos;
+  int standalone_audio_count = 0;
+  bool empty() const noexcept { return videos.empty() && standalone_audio_count <= 0; }
+};
 struct Encoded {
   Prompt prompt;
   Prompt prompt_neg;
@@ -89,6 +107,7 @@ struct Encoded {
   std::vector<Keyframe> keyframes;
   Canvas canvas;
   std::vector<RefModBlock> refmods;
+  std::vector<MultiRefBlock> multi_refs;
 };
 
 enum class AudioMode : std::uint8_t { forced, generate, none };
@@ -238,7 +257,8 @@ class Codecs {
   Prompt encode_prompt(const h3_inputs& inputs, const Geometry& geometry, Arena& arena, cudaStream_t stream,
                        bool use_prefix_cache = true, const GazeSet* gazes = nullptr, bool capture_saliency = false,
                        std::string_view picture_label = "<Picture %d>: ",
-                       const KeyframeInputs* keyframes = nullptr);
+                       const KeyframeInputs* keyframes = nullptr,
+                       const MultiRefPromptInputs* multi_refs = nullptr);
   std::vector<Sheet> encode_sheets(const h3_inputs& inputs, const Geometry& geometry, Arena& arena, cudaStream_t stream);
   std::vector<Keyframe> encode_keyframes(const KeyframeInputs& keyframes, const Geometry& geometry, Arena& arena,
                                          cudaStream_t stream);

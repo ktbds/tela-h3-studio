@@ -1,0 +1,2203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Tela MiniMax-H3 Studio</title>
+<style>
+  :root {
+    --bg: #0c0f16;
+    --panel: #141923;
+    --panel-2: #1b2230;
+    --border: #273144;
+    --border-hi: #3c4d6b;
+    --text: #e6edf7;
+    --muted: #8b9bb4;
+    --accent: #5b8cff;
+    --accent-2: #7c5cff;
+    --green: #38d39f;
+    --amber: #f5b942;
+    --red: #ff5c72;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    font-size: 13.5px; line-height: 1.45;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: #0f131c; }
+  ::-webkit-scrollbar-thumb { background: #2d384d; border-radius: 4px; }
+
+  header {
+    position: sticky; top: 0; z-index: 50;
+    background: rgba(12, 15, 22, 0.92); backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-logo {
+    width: 32px; height: 32px; border-radius: 9px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    display: grid; place-items: center; font-weight: 800; font-size: 15px; color: #fff;
+    box-shadow: 0 4px 16px rgba(91,140,255,0.35);
+  }
+  .brand h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: 0.3px; }
+  .badge {
+    font-size: 11px; padding: 2px 8px; border-radius: 999px;
+    background: rgba(91,140,255,0.16); color: #9cbaff; border: 1px solid rgba(91,140,255,0.35);
+  }
+  .badge.green { background: rgba(56,211,159,0.14); color: var(--green); border-color: rgba(56,211,159,0.35); }
+  .badge.amber { background: rgba(245,185,66,0.15); color: var(--amber); border-color: rgba(245,185,66,0.35); }
+
+  .tabs { display: flex; gap: 6px; background: var(--panel); padding: 4px; border-radius: 10px; border: 1px solid var(--border); }
+  .tab-btn {
+    border: none; background: transparent; color: var(--muted); cursor: pointer;
+    padding: 6px 14px; border-radius: 7px; font-weight: 600; font-size: 13px; transition: all .15s;
+  }
+  .tab-btn.active { background: var(--accent); color: #fff; }
+
+  .gpu-pill {
+    display: flex; align-items: center; gap: 10px; font-size: 12px;
+    background: var(--panel); border: 1px solid var(--border); padding: 6px 12px; border-radius: 999px;
+    color: var(--muted);
+  }
+  .gpu-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .gpu-pill b { color: var(--text); font-weight: 600; }
+
+  main { max-width: 1580px; margin: 0 auto; padding: 16px 20px 40px; }
+  .hidden { display: none !important; }
+
+  .studio-grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 1120px) { .studio-grid { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 15px 16px; margin-bottom: 14px;
+  }
+  .card-hd {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,0.05);
+  }
+  .card-title { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 7px; }
+  .sub-note { font-size: 12px; color: var(--muted); }
+
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+
+  label.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  input[type="text"], input[type="number"], select, textarea {
+    width: 100%; background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px;
+    font-family: inherit; font-size: 13px; outline: none; transition: border-color .15s;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  textarea { resize: vertical; font-family: "Cascadia Code", Consolas, "Microsoft YaHei", monospace; font-size: 12.5px; line-height: 1.5; }
+
+  .btn {
+    border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
+    padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 12.5px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 6px; transition: all .15s;
+  }
+  .btn:hover { border-color: var(--border-hi); background: #232c3e; }
+  .btn.sm { padding: 4px 9px; font-size: 11.5px; }
+  .btn.primary {
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    border-color: transparent; color: #fff; font-size: 14px; padding: 10px 20px;
+    box-shadow: 0 4px 16px rgba(91,140,255,0.3);
+  }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.primary:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
+  .btn.danger { background: rgba(255,92,114,0.16); border-color: rgba(255,92,114,0.5); color: #ff8091; padding: 10px 16px; font-size: 13.5px; }
+  .btn.danger:hover { background: rgba(255,92,114,0.28); }
+  .btn.danger:disabled { opacity: 0.35; cursor: not-allowed; }
+  .btn.chip { border-radius: 999px; padding: 4px 10px; font-size: 11.5px; }
+  .btn.chip.active { background: rgba(91,140,255,0.22); border-color: var(--accent); color: #b7ceff; }
+
+  /* Upload dropzones */
+  .dropzone {
+    border: 1.5px dashed var(--border-hi); border-radius: 10px; padding: 14px;
+    text-align: center; cursor: pointer; background: rgba(27,34,48,0.5); transition: all .15s;
+  }
+  .dropzone:hover, .dropzone.dragover { border-color: var(--accent); background: rgba(91,140,255,0.09); }
+  .dropzone p { margin: 2px 0; font-size: 12.5px; color: var(--muted); }
+  .dropzone b { color: var(--text); }
+
+  .ref-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .ref-item {
+    display: grid; grid-template-columns: 62px 1fr auto; gap: 10px; align-items: center;
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 9px; padding: 8px;
+  }
+  .ref-thumb { width: 62px; height: 62px; object-fit: cover; border-radius: 6px; background: #000; }
+  .ref-meta { min-width: 0; }
+  .ref-meta .name { font-weight: 600; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ref-meta .info { font-size: 11.5px; color: var(--muted); margin: 2px 0 5px; }
+
+  .media-box {
+    margin-top: 10px; background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px;
+  }
+  .media-box video { width: 100%; max-height: 185px; border-radius: 7px; background: #000; display: block; margin-bottom: 8px; }
+  .media-box audio { width: 100%; margin: 6px 0; }
+  .va-toggle-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    background: rgba(91,140,255,0.08); border: 1px solid rgba(91,140,255,0.28);
+    border-radius: 8px; padding: 6px 10px; margin-bottom: 8px;
+  }
+  .va-toggle-bar.checked {
+    background: rgba(56,211,159,0.12); border-color: rgba(56,211,159,0.45);
+  }
+  .tag-bar { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 7px; }
+  .tag-pill {
+    border: 1px solid rgba(91,140,255,0.4); background: rgba(91,140,255,0.14); color: #b7ceff;
+    border-radius: 999px; padding: 2px 9px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    font-family: "Cascadia Code", Consolas, monospace; transition: all .15s;
+  }
+  .tag-pill:hover { background: rgba(91,140,255,0.3); color: #fff; }
+  .tag-pill.vid { border-color: rgba(56,211,159,0.45); background: rgba(56,211,159,0.14); color: var(--green); }
+  .tag-pill.aud { border-color: rgba(245,185,66,0.45); background: rgba(245,185,66,0.14); color: var(--amber); }
+
+  /* LoRA rows */
+  .lora-row {
+    display: grid; grid-template-columns: 1fr 68px 68px 74px; gap: 6px; align-items: center; margin-bottom: 6px;
+  }
+  .lora-head { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+
+  /* Switch */
+  .toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; font-size: 13px; }
+  .toggle input { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+
+  /* Progress & log */
+  .prog-wrap { margin-top: 10px; }
+  .prog-bar {
+    height: 10px; background: #0d111a; border: 1px solid var(--border); border-radius: 999px; overflow: hidden;
+  }
+  .prog-fill {
+    height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--green));
+    transition: width 0.35s ease;
+  }
+  .prog-meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 5px; }
+  .log-box {
+    margin-top: 10px; background: #090c12; border: 1px solid var(--border); border-radius: 9px;
+    padding: 10px; height: 220px; overflow-y: auto;
+    font-family: "Cascadia Code", Consolas, monospace; font-size: 11.5px; color: #b7c5dd; white-space: pre-wrap; word-break: break-all;
+  }
+  .result-grid { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 12px; }
+  .result-card { background: var(--panel-2); border: 1px solid var(--border-hi); border-radius: 10px; padding: 10px; }
+  .result-card video, .result-card img { width: 100%; max-height: 360px; border-radius: 7px; background: #000; display: block; margin-top: 6px; }
+
+  /* Gallery Tab */
+  .gallery-grid { display: grid; grid-template-columns: 420px 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 1040px) { .gallery-grid { grid-template-columns: 1fr; } }
+  .gallery-list { max-height: 76vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  .g-item {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 9px;
+    padding: 9px 11px; cursor: pointer; transition: all .15s;
+  }
+  .g-item:hover { border-color: var(--border-hi); }
+  .g-item.active { border-color: var(--accent); background: rgba(91,140,255,0.12); }
+  .g-item .g-name { font-weight: 600; font-size: 12.5px; word-break: break-all; }
+  .g-item .g-sub { font-size: 11.5px; color: var(--muted); display: flex; justify-content: space-between; margin-top: 3px; }
+  .viewer-video { width: 100%; max-height: 480px; border-radius: 10px; background: #000; display: block; }
+  .sidecar-pre {
+    background: #0a0d14; border: 1px solid var(--border); border-radius: 9px; padding: 12px;
+    max-height: 340px; overflow-y: auto; font-family: "Cascadia Code", Consolas, "Microsoft YaHei", monospace;
+    font-size: 12px; white-space: pre-wrap; word-break: break-word; color: #cad5e8; margin-top: 10px;
+  }
+  details summary { cursor: pointer; font-weight: 600; color: var(--muted); user-select: none; }
+  details[open] summary { color: var(--text); margin-bottom: 10px; }
+
+  /* Favorites Library */
+  .fav-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(265px, 1fr)); gap: 12px; }
+  .fav-card {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 11px;
+    padding: 10px; display: flex; flex-direction: column; gap: 8px; transition: border-color .15s;
+  }
+  .fav-card:hover { border-color: var(--border-hi); }
+  .fav-media {
+    width: 100%; height: 170px; border-radius: 8px; background: #090c12;
+    display: flex; align-items: center; justify-content: center; overflow: hidden;
+  }
+  .fav-media img { width: 100%; height: 100%; object-fit: cover; }
+  .fav-media video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+  .fav-media audio { width: 94%; }
+  .fav-label-row { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
+  .fav-label { font-weight: 700; font-size: 13.5px; color: var(--text); word-break: break-word; flex: 1; }
+  .fav-disk { font-family: "Cascadia Code", Consolas, monospace; font-size: 10.5px; color: #63738f; word-break: break-all; }
+  .err-banner {
+    margin-top: 10px; padding: 9px 12px; border-radius: 8px;
+    background: rgba(255,92,114,0.14); border: 1px solid rgba(255,92,114,0.5);
+    color: #ff99a8; font-size: 12.5px; word-break: break-word;
+  }
+  .toast {
+    position: fixed; right: 20px; bottom: 20px; z-index: 999;
+    background: #1d2638; border: 1px solid var(--accent); color: #fff;
+    padding: 10px 16px; border-radius: 10px; font-size: 13px; font-weight: 600;
+    box-shadow: 0 8px 28px rgba(0,0,0,0.45); opacity: 0; transform: translateY(10px);
+    pointer-events: none; transition: all .2s ease;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="brand-logo">T</div>
+    <div>
+      <h1>Tela MiniMax-H3 Studio</h1>
+      <div class="row" style="gap:6px;margin-top:2px;">
+        <span class="badge">魔改 er_sde + 原生 FP16 VAE</span>
+        <span class="badge green">图 / 视频 / 音频 全模态参考</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="studio" onclick="switchTab('studio', this)">🎬 多模态生成</button>
+    <button class="tab-btn" data-tab="favorites" onclick="switchTab('favorites', this)">⭐ 常用素材库 <span id="favCountBadge" class="badge" style="margin-left:4px;">0</span></button>
+    <button class="tab-btn" data-tab="gallery" onclick="switchTab('gallery', this)">🎞️ 成片画廊 &amp; 参数库</button>
+  </div>
+
+  <div class="gpu-pill" id="gpuPill">
+    <span class="gpu-dot"></span>
+    <span>正在读取 GPU 状态...</span>
+  </div>
+</header>
+
+<main>
+  <!-- ==================== TAB 1: STUDIO ==================== -->
+  <section id="tab-studio" class="studio-grid">
+
+    <!-- LEFT COLUMN: MULTIMODAL REFS + PROMPT -->
+    <div>
+      <!-- 1. IMAGE REFERENCES (UP TO 9) -->
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">🖼️ 参考图片 <span class="badge">&lt;Picture 1..9&gt;</span> <span id="imgCountBadge" class="badge green">0 / 9</span></div>
+          <div class="row" style="gap:5px;">
+            <select id="favImgSelect" style="width:175px;padding:4px 8px;font-size:12px;">
+              <option value="">⭐ 从常用图片添加...</option>
+            </select>
+            <button class="btn sm" onclick="addFavImageFromSelect()">添加</button>
+            <button class="btn sm" title="管理常用图片" onclick="openFavoritesTab('image')">管理</button>
+            <button class="btn sm hidden" id="btnClearAllImgs" style="color:var(--red);" onclick="clearAllRefImages()">清空</button>
+          </div>
+        </div>
+        <div class="dropzone" id="imgDrop" onclick="document.getElementById('imgInput').click()">
+          <p><b>点击或拖拽上传参考图（最多 9 张）</b>（JPG / PNG / WebP / JFIF）</p>
+          <p>与 ComfyUI 一致：<b>MAX</b> = 原图直出（仅短边&gt;2048时缩小，32对齐）；<b>MATCH</b> = 按输出画幅面积只缩不放</p>
+          <input type="file" id="imgInput" accept="image/*" multiple class="hidden" onchange="handleImageFiles(this.files); this.value='';" />
+        </div>
+        <div class="ref-list" id="imgRefList"></div>
+      </div>
+
+      <!-- 2. VIDEO REFERENCES (UP TO 3, EACH WITH OPT-IN AUDIO CHECKBOX) -->
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">🎥 参考视频 <span class="badge">&lt;Video 1..3&gt;</span> <span id="vidCountBadge" class="badge green">0 / 3</span></div>
+          <div class="row" style="gap:5px;">
+            <select id="favVidSelect" style="width:175px;padding:4px 8px;font-size:12px;">
+              <option value="">⭐ 从常用视频添加...</option>
+            </select>
+            <button class="btn sm" onclick="loadFavVideoFromSelect()">添加</button>
+            <button class="btn sm" title="管理常用视频" onclick="openFavoritesTab('video')">管理</button>
+            <button class="btn sm hidden" id="btnClearAllVideos" style="color:var(--red);" onclick="clearAllRefVideos()">清空</button>
+          </div>
+        </div>
+        <div class="dropzone" id="vidDrop" onclick="document.getElementById('vidInput').click()">
+          <p><b>点击或拖拽上传参考视频（最多 3 条）</b>（MP4 / MOV / MKV / WebM）</p>
+          <p>与 ComfyUI 连线逻辑一致：默认<b>仅参考画面</b>，需在视频卡片上<b>手动勾选「参考此视频音频」</b>才启用其音轨</p>
+          <input type="file" id="vidInput" accept="video/*" multiple class="hidden" onchange="handleVideoFiles(this.files); this.value='';" />
+        </div>
+        <div class="ref-list" id="vidRefList"></div>
+        <div id="vidGlobalOpts" class="hidden" style="margin-top:8px;">
+          <label class="field">单视频 Token 剪枝 (--ref-tokens，仅单视频且勾选音频时生效，默认 full 最稳)
+            <select id="refTokens">
+              <option value="full">full（完整保留，支持多视频，最稳 ⭐）</option>
+              <option value="codec:0.7">codec:0.7（运动矢量剪枝）</option>
+              <option value="pcrg:0.7:0.4">pcrg:0.7:0.4</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <!-- 3. STANDALONE AUDIO REFERENCES (UP TO 3) -->
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">🎵 独立参考音频 <span class="badge amber">&lt;Audio&gt;</span> <span id="audCountBadge" class="badge green">0 / 3</span></div>
+          <div class="row" style="gap:5px;">
+            <select id="favAudSelect" style="width:175px;padding:4px 8px;font-size:12px;">
+              <option value="">⭐ 从常用音频添加...</option>
+            </select>
+            <button class="btn sm" onclick="loadFavAudioFromSelect()">添加</button>
+            <button class="btn sm" title="管理常用音频" onclick="openFavoritesTab('audio')">管理</button>
+            <button class="btn sm hidden" id="btnClearAllAudios" style="color:var(--red);" onclick="clearAllRefAudios()">清空</button>
+          </div>
+        </div>
+        <div class="dropzone" id="audDrop" onclick="document.getElementById('audInput').click()">
+          <p><b>点击或拖拽上传独立参考音频（最多 3 条）</b>（WAV / MP3 / FLAC / M4A / OGG）</p>
+          <p>与 ComfyUI 编号顺序一致：已勾选的视频音频排在前面，独立音频按顺序顺延为 <code>&lt;Audio N&gt;</code></p>
+          <input type="file" id="audInput" accept="audio/*" multiple class="hidden" onchange="handleAudioFiles(this.files); this.value='';" />
+        </div>
+        <div class="ref-list" id="audRefList"></div>
+        <div style="margin-top:10px;">
+          <label class="field">音频模式 (--audio)
+            <select id="audioMode">
+              <option value="generate" selected>generate — 自动生成同步音效/人声，并参考已勾选视频音频与独立参考音频（ComfyUI 标准 ⭐）</option>
+              <option value="forced">forced — 强制锁死第 1 条参考音频/已勾选视频原声作为输出音轨（换人/对口型）</option>
+              <option value="none">none — 无音频（静音视频）</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <!-- 4. OPTIONAL FIRST/LAST FRAME -->
+      <div class="card">
+        <details id="flDetails">
+          <summary>🎞️ 高级：首尾帧模式（FL2VA 模型专用 --first-frame / --last-frame，与参考图/视频互斥）</summary>
+          <div class="grid-2" style="margin-top:8px;">
+            <div>
+              <div class="dropzone" onclick="document.getElementById('ffInput').click()">
+                <p><b>上传首帧 (--first-frame)</b></p>
+                <input type="file" id="ffInput" accept="image/*" class="hidden" onchange="handleKeyframe('first', this.files[0]); this.value='';" />
+              </div>
+              <div id="ffInfo" class="sub-note" style="margin-top:6px;"></div>
+            </div>
+            <div>
+              <div class="dropzone" onclick="document.getElementById('lfInput').click()">
+                <p><b>上传尾帧 (--last-frame)</b></p>
+                <input type="file" id="lfInput" accept="image/*" class="hidden" onchange="handleKeyframe('last', this.files[0]); this.value='';" />
+              </div>
+              <div id="lfInfo" class="sub-note" style="margin-top:6px;"></div>
+            </div>
+          </div>
+          <div style="margin-top:8px;">
+            <button class="btn sm" onclick="clearKeyframes()">清空首尾帧</button>
+          </div>
+        </details>
+      </div>
+
+      <!-- 5. PROMPT STUDIO -->
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">✍️ 提示词（多图/视频参考建议用 H3 六段结构化）</div>
+          <div class="row" style="gap:5px;">
+            <select id="promptPresetSelect" style="width:155px;padding:4px 8px;font-size:12px;">
+              <option value="">常用提示词...</option>
+            </select>
+            <button class="btn sm" onclick="loadPromptPreset()">载入</button>
+            <button class="btn sm" onclick="savePromptPreset()">⭐ 存当前</button>
+            <button class="btn sm" style="color:var(--red);" onclick="deletePromptPreset()">删</button>
+          </div>
+        </div>
+        <div class="row" style="margin-bottom:8px;gap:6px;">
+          <button class="btn sm" onclick="insertTemplate('multiref')">✨ 多图 Ref2VA 模板</button>
+          <button class="btn sm" onclick="insertTemplate('videoswap')">🎭 视频换人/动作迁移模板</button>
+          <button class="btn sm" onclick="insertTemplate('audioref')">🎤 音频/台词驱动模板</button>
+          <button class="btn sm" onclick="document.getElementById('promptBox').value=''">🧹 清空</button>
+        </div>
+        <textarea id="promptBox" rows="13" placeholder="在这里输入提示词，或点击上方按钮一键生成 H3 标准六段结构化模板..."></textarea>
+        <div id="promptRefHint" class="tag-bar"></div>
+
+        <details style="margin-top:10px;">
+          <summary>负向提示词（仅 CFG &gt; 1.0 时生效）</summary>
+          <textarea id="promptNegBox" rows="3" placeholder="CFG=1.0（Turbo 加速模式）下无需填写..."></textarea>
+        </details>
+      </div>
+    </div>
+
+    <!-- RIGHT COLUMN: MODEL, LORA, SCHEDULE, TWO-PASS, RUN & LOGS -->
+    <div>
+      <!-- 1. MODEL & ENGINE -->
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">⚙️ 模型与采样引擎</div>
+          <div class="row" style="gap:8px;">
+            <button class="btn sm" onclick="resetDefaultSettings()">🔄 恢复默认</button>
+            <label class="toggle" style="font-size:12px;color:var(--muted);">
+              <input type="checkbox" id="showAllCkpts" onchange="renderCkptSelect()" />
+              显示全部 unet
+            </label>
+          </div>
+        </div>
+
+        <label class="field" style="margin-bottom:10px;">底模 Checkpoint（共享 ComfyUI models/unet）
+          <select id="ckptSelect" onchange="onCkptChange()"></select>
+        </label>
+
+        <div class="grid-3" style="margin-bottom:10px;">
+          <label class="field">DiT 精度
+            <select id="ditQuant">
+              <option value="int8" selected>int8</option>
+              <option value="bf16">bf16 (剪枝BF16模型)</option>
+              <option value="w4a8">w4a8 (INT4模型)</option>
+              <option value="w4a4">w4a4</option>
+            </select>
+          </label>
+          <label class="field">采样器 Sampler
+            <select id="sampler">
+              <option value="er_sde" selected>er_sde ⭐ (魔改CONST)</option>
+              <option value="euler">euler (欧拉)</option>
+              <option value="lcm">lcm</option>
+              <option value="piflow">piflow</option>
+            </select>
+          </label>
+          <label class="field">Shift (视频/音频)
+            <input type="text" id="shift" value="12/3" />
+          </label>
+        </div>
+
+        <div class="grid-3" style="margin-bottom:10px;">
+          <label class="field">Video VAE 解码
+            <select id="vaeDec">
+              <option value="fp16" selected>fp16 ⭐ (原生高保真)</option>
+              <option value="int8">int8 (快速)</option>
+              <option value="int4">int4</option>
+            </select>
+          </label>
+          <label class="field">Video VAE 编码
+            <select id="vaeEnc">
+              <option value="fp16" selected>fp16 ⭐ (推荐)</option>
+              <option value="int8">int8</option>
+            </select>
+          </label>
+          <label class="field">VRAM 上限
+            <input type="text" id="vramBudget" value="10gb" />
+          </label>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:10px;">
+          <label class="field">Pass 1 步数方案 (Schedule)
+            <select id="schedulePreset" onchange="onScheduleChange()"></select>
+          </label>
+          <div class="grid-2">
+            <label class="field">CFG
+              <input type="number" id="cfgScale" value="1.0" step="0.1" min="0.1" max="15" />
+            </label>
+            <label class="field">Seed (-1随机)
+              <div class="row" style="gap:4px;flex-wrap:nowrap;">
+                <input type="number" id="seedVal" value="42" />
+                <button class="btn sm" title="随机种子" onclick="document.getElementById('seedVal').value = Math.floor(Math.random()*2147483647)">🎲</button>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div id="customKnotsRow" class="hidden" style="margin-bottom:10px;">
+          <label class="field">自定义 --knots（逗号分隔，以 0.0 结尾）
+            <input type="text" id="knotsInput" />
+          </label>
+        </div>
+        <div id="freeStepsRow" class="hidden" style="margin-bottom:10px;">
+          <label class="field">自由步数 (--steps)
+            <input type="number" id="stepsInput" value="12" min="1" max="60" />
+          </label>
+        </div>
+
+        <div class="row" style="justify-content:space-between;">
+          <label class="toggle">
+            <input type="checkbox" id="sparkToggle" checked />
+            <span>开启 Spark 稀疏注意力加速（<code>--spark on</code>，强烈推荐）</span>
+          </label>
+          <label class="row" style="gap:6px;font-size:12px;color:var(--muted);">
+            CRF 压缩:
+            <input type="number" id="crfVal" value="16" min="0" max="35" style="width:62px;padding:4px 7px;" />
+          </label>
+        </div>
+      </div>
+
+      <!-- 2. LORA STACK -->
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">🧩 LoRA 栈（支持 Pass 1 / Pass 2 独立权重）</div>
+          <div class="row" style="gap:5px;">
+            <button class="btn sm" onclick="applyLoraPreset('combat')">⚔️ 打斗满血栈</button>
+            <button class="btn sm" onclick="applyLoraPreset('turbo')">🎬 通用 Turbo</button>
+            <button class="btn sm" onclick="applyLoraPreset('clear')">清空</button>
+          </div>
+        </div>
+        <div class="lora-row lora-head">
+          <span>LoRA 模型（models/loras）</span>
+          <span>P1 权重</span>
+          <span>P2 权重</span>
+          <span>模式</span>
+        </div>
+        <div id="loraSlots"></div>
+      </div>
+
+      <!-- 3. RESOLUTION, FRAMES & TWO-PASS -->
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">📐 画幅、时长与一键二采（1.4× 精修）</div>
+          <label class="toggle">
+            <input type="checkbox" id="twoPassToggle" checked onchange="updateTwoPassSummary()" />
+            <b style="color:var(--green);">开启二采 ⭐</b>
+          </label>
+        </div>
+
+        <div class="row" style="margin-bottom:8px;gap:6px;">
+          <button class="btn chip" onclick="setSize(1280,736)">1280×736 (16:9 推荐)</button>
+          <button class="btn chip" onclick="setSize(736,1280)">736×1280 (9:16 竖屏)</button>
+          <button class="btn chip" onclick="setSize(1024,1024)">1024×1024 (1:1)</button>
+          <button class="btn chip" onclick="setSize(960,544)">960×544 (快速预览)</button>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:10px;">
+          <label class="field">宽度 (32对齐)
+            <input type="number" id="widthVal" value="1280" step="32" min="256" max="1920" oninput="updateTwoPassSummary()" />
+          </label>
+          <label class="field">高度 (32对齐)
+            <input type="number" id="heightVal" value="736" step="32" min="256" max="1920" oninput="updateTwoPassSummary()" />
+          </label>
+        </div>
+
+        <div class="grid-3" style="margin-bottom:8px;">
+          <label class="field">输出时长 (秒，自由填写)
+            <input type="number" id="durationSec" value="5" step="0.5" min="0.2" max="30" autocomplete="off" oninput="onDurationInput()" />
+          </label>
+          <label class="field">输出帧率 FPS (原生24)
+            <input type="number" id="outFpsVal" value="24" step="1" min="8" max="120" autocomplete="off" oninput="onOutFpsInput()" />
+          </label>
+          <label class="field">推理帧数 (自动对齐17k+5)
+            <input type="number" id="framesVal" value="124" min="1" max="721" autocomplete="off" oninput="onFramesInput()" />
+          </label>
+        </div>
+
+        <div class="row" style="margin-bottom:8px;gap:6px;">
+          <span class="sub-note">时长:</span>
+          <button class="btn chip" onclick="setDuration(3)">3秒</button>
+          <button class="btn chip" onclick="setDuration(5)">5秒 ⭐</button>
+          <button class="btn chip" onclick="setDuration(8)">8秒</button>
+          <button class="btn chip" onclick="setDuration(10)">10秒</button>
+          <button class="btn chip" onclick="setDuration(15)">15秒</button>
+          <button class="btn chip" onclick="setFrames(1)">单帧图</button>
+        </div>
+
+        <div class="row" style="margin-bottom:10px;gap:6px;justify-content:space-between;">
+          <div class="row" style="gap:6px;">
+            <span class="sub-note">帧率:</span>
+            <button class="btn chip" onclick="setOutFps(16)">16fps</button>
+            <button class="btn chip" onclick="setOutFps(24)">24fps 原生</button>
+            <button class="btn chip" onclick="setOutFps(30)">30fps</button>
+            <button class="btn chip" onclick="setOutFps(60)">60fps</button>
+          </div>
+          <select id="fpsMode" style="width:195px;padding:4px 8px;font-size:12px;" class="hidden">
+            <option value="resample">保持时长重采样 FPS（快）</option>
+            <option value="interpolate">光流补帧（顺滑高帧率）</option>
+            <option value="retime">变速重封（不丢帧，无音频）</option>
+          </select>
+        </div>
+
+        <div id="twoPassBox" class="media-box" style="margin-top:0;margin-bottom:10px;">
+          <div class="row" style="justify-content:space-between;margin-bottom:6px;">
+            <span id="twoPassPreview" style="font-weight:600;color:#b7ceff;font-size:12.5px;"></span>
+            <span class="badge green">Pass 2: 4步 d=0.35</span>
+          </div>
+          <div class="grid-3">
+            <label class="field">放大倍数
+              <input type="number" id="upscaleFactor" value="1.4" step="0.1" min="1.1" max="2.0" autocomplete="off" oninput="updateTwoPassSummary()" />
+            </label>
+            <label class="field">Pass 2 窗口帧数 (0=自动)
+              <input type="number" id="winP2" value="0" min="0" max="243" autocomplete="off" oninput="updateTwoPassSummary()" />
+            </label>
+            <label class="field">Pass 2 Knots
+              <input type="text" id="p2Knots" value="0.8466,0.7523,0.5873,0.3032,0.0" autocomplete="off" />
+            </label>
+          </div>
+          <div style="margin-top:8px;">
+            <label class="toggle" style="font-size:12px;color:var(--muted);">
+              <input type="checkbox" id="dropRefVideoP2" checked />
+              <span>Pass 2 二采仅保留参考图+Canvas精修（省显存、对齐 ComfyUI 二采，防 12GB 爆显存 ⭐）</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">输出子目录 (output/下)
+            <input type="text" id="subfolder" value="webui_runs" />
+          </label>
+          <label class="field">文件名前缀（留空自动时间戳）
+            <input type="text" id="jobName" placeholder="例如 anime_duel_10s" />
+          </label>
+        </div>
+      </div>
+
+      <!-- 4. ACTION & LIVE LOG -->
+      <div class="card">
+        <div class="row" style="justify-content:space-between;">
+          <div class="row" style="gap:10px;">
+            <button class="btn primary" id="btnStart" onclick="startRender()">🚀 开始生成</button>
+            <button class="btn danger" id="btnStop" onclick="stopRender()" disabled>⏹ 中止并释放显存</button>
+          </div>
+          <span id="statusBadge" class="badge">就绪</span>
+        </div>
+
+        <div class="prog-wrap">
+          <div class="prog-bar"><div class="prog-fill" id="progFill"></div></div>
+          <div class="prog-meta">
+            <span id="phaseText">等待任务...</span>
+            <span id="elapsedText">0.0s</span>
+          </div>
+        </div>
+
+        <div id="errBanner" class="err-banner hidden"></div>
+
+        <details id="cmdDetails" style="margin-top:8px;">
+          <summary style="font-size:12px;">查看本次实际执行的 tela.exe 命令</summary>
+          <div id="cmdPreviewBox" class="sidecar-pre" style="max-height:110px;margin-top:4px;font-size:11px;">（尚无命令）</div>
+        </details>
+
+        <div class="log-box" id="logBox">Tela MiniMax-H3 Studio 就绪。上传参考图/视频/音频并输入提示词后点击「开始生成」。</div>
+
+        <div id="latestOutputs" class="result-grid"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 2: FAVORITES LIBRARY ==================== -->
+  <section id="tab-favorites" class="hidden">
+    <div class="card" style="padding:12px 15px;margin-bottom:14px;">
+      <div class="row" style="justify-content:space-between;gap:10px;">
+        <div class="row" style="gap:6px;">
+          <button class="btn chip active" id="favFilterAll" onclick="setFavFilter('all', this)">全部</button>
+          <button class="btn chip" id="favFilterImage" onclick="setFavFilter('image', this)">🖼️ 常用图片</button>
+          <button class="btn chip" id="favFilterVideo" onclick="setFavFilter('video', this)">🎥 常用视频</button>
+          <button class="btn chip" id="favFilterAudio" onclick="setFavFilter('audio', this)">🎵 常用音频</button>
+          <input type="text" id="favSearch" placeholder="按前端显示名搜索..." style="width:200px;padding:5px 9px;" oninput="renderFavoritesGrid()" />
+        </div>
+        <div class="row" style="gap:6px;">
+          <button class="btn sm" onclick="document.getElementById('favUpImg').click()">+ 上传常用图片</button>
+          <button class="btn sm" onclick="document.getElementById('favUpVid').click()">+ 上传常用视频</button>
+          <button class="btn sm" onclick="document.getElementById('favUpAud').click()">+ 上传常用音频</button>
+          <input type="file" id="favUpImg" accept="image/*" multiple class="hidden" onchange="uploadDirectToFav('image', this.files); this.value='';" />
+          <input type="file" id="favUpVid" accept="video/*" multiple class="hidden" onchange="uploadDirectToFav('video', this.files); this.value='';" />
+          <input type="file" id="favUpAud" accept="audio/*" multiple class="hidden" onchange="uploadDirectToFav('audio', this.files); this.value='';" />
+        </div>
+      </div>
+      <div class="sub-note" style="margin-top:8px;">
+        💡 所有常用素材在磁盘上均保存为<b>纯 ASCII 安全文件名</b>（避免 <code>tela.exe</code> 中文路径报错），点击卡片上的 <b>✏️ 改名</b> 仅修改前端显示名称，绝不改动底层文件路径。
+      </div>
+    </div>
+
+    <div id="favGridWrap" class="fav-grid"></div>
+  </section>
+
+  <!-- ==================== TAB 3: GALLERY ==================== -->
+  <section id="tab-gallery" class="hidden">
+    <div class="card" style="padding:10px 14px;margin-bottom:14px;">
+      <div class="row" style="justify-content:space-between;">
+        <div class="row" style="gap:8px;flex:1;">
+          <select id="galleryFolderFilter" style="width:240px;" onchange="renderGalleryList()">
+            <option value="">全部目录</option>
+          </select>
+          <input type="text" id="gallerySearch" placeholder="按文件名搜索..." style="max-width:280px;" oninput="renderGalleryList()" />
+        </div>
+        <button class="btn" onclick="loadGallery()">🔄 刷新画廊</button>
+      </div>
+    </div>
+
+    <div class="gallery-grid">
+      <div class="card" style="padding:10px;">
+        <div id="galleryCount" class="sub-note" style="margin-bottom:8px;"></div>
+        <div class="gallery-list" id="galleryList"></div>
+      </div>
+
+      <div class="card" id="galleryViewer">
+        <div class="card-hd">
+          <div class="card-title" id="viewerTitle">选择左侧成片进行预览</div>
+          <div class="row" style="gap:6px;">
+            <button class="btn sm hidden" id="btnFavFromGallery" onclick="saveGalleryItemToFav()">⭐ 存为常用素材</button>
+            <button class="btn sm hidden" id="btnCopyPrompt" onclick="copyViewerPrompt()">📋 复制提示词</button>
+            <button class="btn sm hidden" id="btnLoadPrompt" onclick="loadViewerPromptToStudio()">↩️ 载入提示词到生成页</button>
+          </div>
+        </div>
+        <div id="viewerMediaWrap" class="sub-note" style="padding:20px 0;text-align:center;">
+          点击左侧任意视频或图片，即可流畅播放并查看其同名 <code>.txt</code> 配置与提示词。
+        </div>
+        <pre id="viewerSidecar" class="sidecar-pre hidden"></pre>
+      </div>
+    </div>
+  </section>
+</main>
+<div id="toast" class="toast"></div>
+
+<script>
+const MAX_REF_IMAGES = 9;
+const MAX_REF_VIDEOS = 3;
+const MAX_REF_AUDIOS = 3;
+
+const STATE = {
+  bootstrap: null,
+  favorites: [],      // [{id, kind, label, filename, path, url, width, height, max_spec, duration, fps, frames, has_audio, sample_rate, channels}]
+  favFilter: 'all',
+  promptPresets: [],
+  refImages: [],      // up to 9: [{name, path, url, width, height, max_spec, size_spec}]
+  refVideos: [],      // up to 3: [{name, orig_name, path, url, width, height, fps, duration, frames, has_audio, size_spec, use_audio, orig, trim_start, trim_end, trim_fps, trim_note}]
+  refAudios: [],      // up to 3: [{name, orig_name, path, url, duration, sample_rate, channels, orig, trim_start, trim_end, trim_note}]
+  firstFrame: null,
+  lastFrame: null,
+  logCursor: 0,
+  pollTimer: null,
+  galleryItems: [],
+  viewerItem: null,
+  viewerPrompt: "",
+  lastState: "idle",
+};
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+function switchTab(name, btn) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  else {
+    const match = document.querySelector(`.tab-btn[data-tab="${name}"]`);
+    if (match) match.classList.add('active');
+  }
+  document.getElementById('tab-studio').classList.toggle('hidden', name !== 'studio');
+  document.getElementById('tab-favorites').classList.toggle('hidden', name !== 'favorites');
+  document.getElementById('tab-gallery').classList.toggle('hidden', name !== 'gallery');
+  if (name === 'gallery') loadGallery();
+  if (name === 'favorites') loadFavorites();
+}
+
+function openFavoritesTab(kind) {
+  switchTab('favorites');
+  const map = { all: 'favFilterAll', image: 'favFilterImage', video: 'favFilterVideo', audio: 'favFilterAudio' };
+  const btn = document.getElementById(map[kind] || 'favFilterAll');
+  setFavFilter(kind || 'all', btn);
+}
+
+async function apiGet(url) {
+  const r = await fetch(url);
+  return r.json();
+}
+
+async function uploadRaw(file, kind) {
+  const url = `/api/upload?kind=${encodeURIComponent(kind)}&name=${encodeURIComponent(file.name)}`;
+  const r = await fetch(url, { method: 'POST', body: file });
+  const data = await r.json();
+  if (!data.ok) throw new Error(data.error || '上传失败');
+  return data;
+}
+
+// Drag-and-drop wiring
+function wireDrop(elId, cb) {
+  const el = document.getElementById(elId);
+  ['dragenter','dragover'].forEach(ev => el.addEventListener(ev, e => { e.preventDefault(); el.classList.add('dragover'); }));
+  ['dragleave','drop'].forEach(ev => el.addEventListener(ev, e => { e.preventDefault(); el.classList.remove('dragover'); }));
+  el.addEventListener('drop', e => {
+    const files = e.dataTransfer.files;
+    if (files && files.length) cb(files);
+  });
+}
+
+async function handleImageFiles(files) {
+  for (const f of files) {
+    if (STATE.refImages.length >= MAX_REF_IMAGES) {
+      showToast(`⚠️ 最多支持 ${MAX_REF_IMAGES} 张参考图片`);
+      break;
+    }
+    try {
+      const info = await uploadRaw(f, 'image');
+      STATE.refImages.push({
+        name: info.orig_name || info.name,
+        path: info.path,
+        url: info.url,
+        width: info.width || 0,
+        height: info.height || 0,
+        max_spec: info.max_spec || '0.5mp',
+        size_spec: info.max_spec || '0.5mp',
+      });
+    } catch (e) { alert('图片上传失败: ' + e.message); }
+  }
+  renderImageRefs();
+}
+
+function clearAllRefImages() {
+  STATE.refImages = [];
+  renderImageRefs();
+}
+
+function addFavImageFromSelect() {
+  const sel = document.getElementById('favImgSelect');
+  const id = sel.value;
+  if (!id) return;
+  const item = STATE.favorites.find(x => x.id === id);
+  if (!item) return;
+  useFavoriteInStudio(item, false);
+  sel.value = '';
+}
+
+function loadFavVideoFromSelect() {
+  const sel = document.getElementById('favVidSelect');
+  const id = sel.value;
+  if (!id) return;
+  const item = STATE.favorites.find(x => x.id === id);
+  if (!item) return;
+  useFavoriteInStudio(item, false);
+  sel.value = '';
+}
+
+function loadFavAudioFromSelect() {
+  const sel = document.getElementById('favAudSelect');
+  const id = sel.value;
+  if (!id) return;
+  const item = STATE.favorites.find(x => x.id === id);
+  if (!item) return;
+  useFavoriteInStudio(item, false);
+  sel.value = '';
+}
+
+async function saveFileToFav(path, kind, defaultLabel) {
+  const label = prompt(`给这个常用${kind === 'image' ? '图片' : (kind === 'video' ? '视频' : '音频')}起个前端显示名称（不动底层纯ASCII文件名）：`, defaultLabel || '');
+  if (label === null) return;
+  const r = await fetch('/api/favorites/add', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path, kind, label: label.trim() || defaultLabel || '未命名' }),
+  });
+  const res = await r.json();
+  if (!res.ok) { alert('存常用失败: ' + (res.error || '未知错误')); return; }
+  await loadFavorites();
+  showToast(`⭐ 已保存到常用：${res.item.label}`);
+}
+
+function saveRefImageToFav(idx) {
+  const img = STATE.refImages[idx];
+  if (!img) return;
+  const defName = (img.name || '').replace(/\.[^.]+$/, '');
+  saveFileToFav(img.path, 'image', defName);
+}
+
+function saveRefVideoToFav(idx) {
+  const vid = STATE.refVideos[idx];
+  if (!vid) return;
+  const defName = (vid.orig_name || vid.name || '').replace(/\.[^.]+$/, '');
+  saveFileToFav(vid.path, 'video', defName);
+}
+
+function saveRefAudioToFav(idx) {
+  const aud = STATE.refAudios[idx];
+  if (!aud) return;
+  const defName = (aud.orig_name || aud.name || '').replace(/\.[^.]+$/, '');
+  saveFileToFav(aud.path, 'audio', defName);
+}
+
+function renderImageRefs() {
+  const box = document.getElementById('imgRefList');
+  box.innerHTML = '';
+  document.getElementById('imgCountBadge').textContent = `${STATE.refImages.length} / ${MAX_REF_IMAGES}`;
+  document.getElementById('btnClearAllImgs').classList.toggle('hidden', STATE.refImages.length === 0);
+  document.getElementById('imgDrop').classList.toggle('hidden', STATE.refImages.length >= MAX_REF_IMAGES);
+  STATE.refImages.forEach((img, i) => {
+    const div = document.createElement('div');
+    div.className = 'ref-item';
+    div.innerHTML = `
+      <img class="ref-thumb" src="${img.url}" />
+      <div class="ref-meta">
+        <div class="name"><span class="badge" style="margin-right:6px;">&lt;Picture ${i+1}&gt;</span>${escapeHtml(img.name)}</div>
+        <div class="info">原图 ${img.width}×${img.height} ｜ MAX 原图直出: <b>${img.max_spec}</b></div>
+        <div class="row" style="gap:6px;">
+          <select style="width:225px;padding:3px 7px;font-size:12px;" onchange="updateImgSpec(${i}, this.value)">
+            <option value="${img.max_spec}" ${img.size_spec === img.max_spec ? 'selected' : ''}>MAX 原图直出 (${img.max_spec})</option>
+            <option value="match" ${img.size_spec === 'match' ? 'selected' : ''}>MATCH 匹配输出画幅面积 (省显存)</option>
+            <option value="0.92mp" ${img.size_spec === '0.92mp' ? 'selected' : ''}>限流 0.92mp</option>
+            <option value="0.5mp" ${img.size_spec === '0.5mp' ? 'selected' : ''}>限流 0.5mp</option>
+          </select>
+        </div>
+      </div>
+      <div class="row" style="flex-direction:column;gap:4px;">
+        <div class="row" style="gap:4px;">
+          <button class="btn sm" onclick="moveImgRef(${i},-1)" ${i===0?'disabled':''}>↑</button>
+          <button class="btn sm" onclick="moveImgRef(${i},1)" ${i===STATE.refImages.length-1?'disabled':''}>↓</button>
+        </div>
+        <button class="btn sm" title="保存到常用图片（可自定义前端名）" onclick="saveRefImageToFav(${i})">⭐ 存常用</button>
+        <button class="btn sm" style="color:var(--red);" onclick="removeImgRef(${i})">删除</button>
+      </div>
+    `;
+    box.appendChild(div);
+  });
+  updatePromptRefHint();
+}
+
+function updateImgSpec(i, val) { STATE.refImages[i].size_spec = val; }
+function moveImgRef(i, d) {
+  const j = i + d;
+  if (j < 0 || j >= STATE.refImages.length) return;
+  [STATE.refImages[i], STATE.refImages[j]] = [STATE.refImages[j], STATE.refImages[i]];
+  renderImageRefs();
+}
+function removeImgRef(i) { STATE.refImages.splice(i, 1); renderImageRefs(); }
+
+// Compute ComfyUI-exact <Audio N> mapping: checked video audios first, then standalone audios
+function computeAudioIndexMap() {
+  let idx = 0;
+  const videoAudioIdx = STATE.refVideos.map(v => (v.has_audio && v.use_audio) ? (++idx) : 0);
+  const standaloneAudioIdx = STATE.refAudios.map(() => (++idx));
+  return { videoAudioIdx, standaloneAudioIdx, totalAudio: idx };
+}
+
+function makeVideoEntry(info) {
+  const origSnap = { ...info };
+  return {
+    name: info.orig_name || info.name,
+    orig_name: info.orig_name || info.name,
+    path: info.path,
+    url: info.url,
+    width: info.width || 0,
+    height: info.height || 0,
+    fps: info.fps || 24,
+    duration: info.duration || 0,
+    frames: info.frames || 0,
+    has_audio: !!info.has_audio,
+    size_spec: 'orig',
+    use_audio: false, // Default UNCHECKED: mirrors ComfyUI opt-in audio wire
+    orig: origSnap,
+    trim_start: 0,
+    trim_end: info.duration || 0,
+    trim_fps: 24,
+    trim_note: '',
+  };
+}
+
+async function handleVideoFiles(files) {
+  for (const f of files) {
+    if (STATE.refVideos.length >= MAX_REF_VIDEOS) {
+      showToast(`⚠️ 最多支持 ${MAX_REF_VIDEOS} 条参考视频`);
+      break;
+    }
+    try {
+      showToast(`⏳ 正在上传解析视频 ${f.name}...`);
+      const info = await uploadRaw(f, 'video');
+      STATE.refVideos.push(makeVideoEntry(info));
+    } catch (e) { alert('视频上传失败: ' + e.message); }
+  }
+  renderVideoRefs();
+  renderAudioRefs();
+}
+
+function renderVideoRefs() {
+  const box = document.getElementById('vidRefList');
+  box.innerHTML = '';
+  document.getElementById('vidCountBadge').textContent = `${STATE.refVideos.length} / ${MAX_REF_VIDEOS}`;
+  document.getElementById('btnClearAllVideos').classList.toggle('hidden', STATE.refVideos.length === 0);
+  document.getElementById('vidDrop').classList.toggle('hidden', STATE.refVideos.length >= MAX_REF_VIDEOS);
+  document.getElementById('vidGlobalOpts').classList.toggle('hidden', STATE.refVideos.length === 0);
+
+  const { videoAudioIdx } = computeAudioIndexMap();
+  STATE.refVideos.forEach((v, i) => {
+    const isTrimmed = !!(v.orig && v.path !== v.orig.path);
+    const audNum = videoAudioIdx[i];
+    const card = document.createElement('div');
+    card.className = 'media-box';
+    card.style.marginTop = '0';
+    card.innerHTML = `
+      <div class="row" style="justify-content:space-between;margin-bottom:6px;">
+        <div class="row" style="gap:6px;min-width:0;flex:1;">
+          <span class="badge green">&lt;Video ${i+1}&gt;</span>
+          <b style="font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${isTrimmed ? '[已裁切] ' : ''}${escapeHtml(v.orig_name || v.name)}</b>
+        </div>
+        <div class="row" style="gap:4px;">
+          <button class="btn sm" onclick="moveVidRef(${i},-1)" ${i===0?'disabled':''}>↑</button>
+          <button class="btn sm" onclick="moveVidRef(${i},1)" ${i===STATE.refVideos.length-1?'disabled':''}>↓</button>
+          <button class="btn sm" onclick="saveRefVideoToFav(${i})">⭐ 存常用</button>
+          <button class="btn sm" onclick="syncFramesFromVideo(${i})">同步时长</button>
+          <button class="btn sm" style="color:var(--red);" onclick="removeVidRef(${i})">删</button>
+        </div>
+      </div>
+      <video id="vidPreview_${i}" src="${v.url}" controls preload="metadata"></video>
+      <div class="sub-note" style="margin-bottom:7px;">
+        ${v.width||'?'}×${v.height||'?'} · ${v.fps||'?'}fps · ${v.duration||'?'}s (${v.frames||'?'}f) · 原片音轨: ${v.has_audio ? '有' : '无'}
+      </div>
+      <div class="va-toggle-bar ${v.has_audio && v.use_audio ? 'checked' : ''}">
+        ${v.has_audio ? `
+          <label class="toggle" style="font-size:12.5px;">
+            <input type="checkbox" ${v.use_audio ? 'checked' : ''} onchange="toggleVideoAudio(${i}, this.checked)" />
+            <span><b>参考此视频音频</b>（对应 ComfyUI <code>ref_video_audio_${i+1}</code> 连线）</span>
+          </label>
+          ${audNum > 0
+            ? `<span class="badge amber">已启用 → &lt;Audio ${audNum}&gt;</span>`
+            : `<span class="sub-note">未勾选（仅参考画面）</span>`}
+        ` : `
+          <span class="sub-note">🔇 此视频不含音轨（仅参考画面）</span>
+        `}
+      </div>
+      <div class="row" style="justify-content:space-between;gap:8px;margin-bottom:6px;">
+        <label class="field" style="flex:1;">视频分辨率档位
+          <select style="padding:4px 8px;font-size:12px;" onchange="updateVidSpec(${i}, this.value)">
+            <option value="orig" ${v.size_spec==='orig'?'selected':''}>原尺寸 / ComfyUI 自适应（默认，动作最准）</option>
+            <option value="0.5mp" ${v.size_spec==='0.5mp'?'selected':''}>0.5mp（平衡显存与速度）</option>
+            <option value="0.28mp" ${v.size_spec==='0.28mp'?'selected':''}>0.28mp（省显存加速）</option>
+          </select>
+        </label>
+      </div>
+      <details ${isTrimmed ? 'open' : ''}>
+        <summary style="font-size:12px;color:#b7ceff;">✂️ ${v.trim_note || '在线裁切此视频时长 & 帧率'}</summary>
+        <div style="background:rgba(12,15,22,0.55);border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-top:6px;">
+          <div class="grid-3" style="margin-bottom:6px;">
+            <label class="field">开始 (秒)
+              <div class="row" style="gap:4px;flex-wrap:nowrap;">
+                <input type="number" id="vidTrimStart_${i}" value="${v.trim_start}" min="0" step="0.1" autocomplete="off" />
+                <button class="btn sm" onclick="markVideoTime(${i}, 'vidTrimStart_${i}')">定位</button>
+              </div>
+            </label>
+            <label class="field">结束 (0=末尾)
+              <div class="row" style="gap:4px;flex-wrap:nowrap;">
+                <input type="number" id="vidTrimEnd_${i}" value="${v.trim_end}" min="0" step="0.1" autocomplete="off" />
+                <button class="btn sm" onclick="markVideoTime(${i}, 'vidTrimEnd_${i}')">定位</button>
+              </div>
+            </label>
+            <label class="field">FPS (H3原生24)
+              <input type="number" id="vidTrimFps_${i}" value="${v.trim_fps}" min="0" max="120" step="1" autocomplete="off" />
+            </label>
+          </div>
+          <div class="row" style="gap:6px;">
+            <button class="btn sm" id="btnTrimVideo_${i}" onclick="trimRefVideo(${i})">✂️ 裁切并应用</button>
+            ${isTrimmed ? `<button class="btn sm" onclick="restoreOrigVideo(${i})">↩ 还原原视频</button>` : ''}
+          </div>
+        </div>
+      </details>
+    `;
+    box.appendChild(card);
+  });
+  updatePromptRefHint();
+}
+
+function toggleVideoAudio(i, checked) {
+  if (!STATE.refVideos[i]) return;
+  STATE.refVideos[i].use_audio = !!checked;
+  renderVideoRefs();
+  renderAudioRefs();
+}
+function updateVidSpec(i, val) { if (STATE.refVideos[i]) STATE.refVideos[i].size_spec = val; }
+function moveVidRef(i, d) {
+  const j = i + d;
+  if (j < 0 || j >= STATE.refVideos.length) return;
+  [STATE.refVideos[i], STATE.refVideos[j]] = [STATE.refVideos[j], STATE.refVideos[i]];
+  renderVideoRefs();
+  renderAudioRefs();
+}
+function removeVidRef(i) {
+  STATE.refVideos.splice(i, 1);
+  renderVideoRefs();
+  renderAudioRefs();
+}
+function clearAllRefVideos() {
+  STATE.refVideos = [];
+  renderVideoRefs();
+  renderAudioRefs();
+}
+function markVideoTime(i, inputId) {
+  const vid = document.getElementById(`vidPreview_${i}`);
+  if (!vid) return;
+  document.getElementById(inputId).value = Number(vid.currentTime || 0).toFixed(1);
+}
+async function trimRefVideo(i) {
+  const v = STATE.refVideos[i];
+  if (!v) return;
+  const src = v.orig || v;
+  const start_s = parseFloat(document.getElementById(`vidTrimStart_${i}`).value || '0');
+  const end_s = parseFloat(document.getElementById(`vidTrimEnd_${i}`).value || '0');
+  const target_fps = parseFloat(document.getElementById(`vidTrimFps_${i}`).value || '0');
+  if (end_s > 0 && end_s <= start_s) { alert('结束时间必须大于开始时间！'); return; }
+  const btn = document.getElementById(`btnTrimVideo_${i}`);
+  btn.disabled = true; btn.textContent = '⏳ 裁切中...';
+  try {
+    const r = await fetch('/api/trim_media', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: src.path, kind: 'video', start_s, end_s, target_fps }),
+    });
+    const res = await r.json();
+    if (!res.ok) throw new Error(res.error || '裁切失败');
+    Object.assign(v, {
+      path: res.path, url: res.url, width: res.width || v.width, height: res.height || v.height,
+      fps: res.fps || v.fps, duration: res.duration || 0, frames: res.frames || 0,
+      has_audio: !!res.has_audio, trim_start: start_s, trim_end: end_s, trim_fps: target_fps,
+      trim_note: `已裁切片段: ${start_s}s ~ ${end_s || (src.duration||'?')}s (${res.fps||'?'}fps, ${res.duration}s)`,
+    });
+    if (!v.has_audio) v.use_audio = false;
+    renderVideoRefs();
+    renderAudioRefs();
+  } catch (e) { alert('裁切失败: ' + e.message); }
+}
+function restoreOrigVideo(i) {
+  const v = STATE.refVideos[i];
+  if (!v || !v.orig) return;
+  const o = v.orig;
+  Object.assign(v, {
+    path: o.path, url: o.url, width: o.width || 0, height: o.height || 0,
+    fps: o.fps || 24, duration: o.duration || 0, frames: o.frames || 0,
+    has_audio: !!o.has_audio, trim_start: 0, trim_end: o.duration || 0, trim_fps: 24, trim_note: '',
+  });
+  renderVideoRefs();
+  renderAudioRefs();
+}
+function syncFramesFromVideo(i) {
+  const v = STATE.refVideos[i];
+  if (!v) return;
+  if (v.duration) setDuration(Number(v.duration));
+  else if (v.frames) setFrames(Math.max(5, Math.min(721, v.frames)));
+}
+
+function makeAudioEntry(info) {
+  const origSnap = { ...info };
+  return {
+    name: info.orig_name || info.name,
+    orig_name: info.orig_name || info.name,
+    path: info.path,
+    url: info.url,
+    duration: info.duration || 0,
+    sample_rate: info.sample_rate || 0,
+    channels: info.channels || 0,
+    orig: origSnap,
+    trim_start: 0,
+    trim_end: info.duration || 0,
+    trim_note: '',
+  };
+}
+
+async function handleAudioFiles(files) {
+  for (const f of files) {
+    if (STATE.refAudios.length >= MAX_REF_AUDIOS) {
+      showToast(`⚠️ 最多支持 ${MAX_REF_AUDIOS} 条独立参考音频`);
+      break;
+    }
+    try {
+      showToast(`⏳ 正在上传解析音频 ${f.name}...`);
+      const info = await uploadRaw(f, 'audio');
+      STATE.refAudios.push(makeAudioEntry(info));
+    } catch (e) { alert('音频上传失败: ' + e.message); }
+  }
+  renderAudioRefs();
+}
+
+function renderAudioRefs() {
+  const box = document.getElementById('audRefList');
+  box.innerHTML = '';
+  document.getElementById('audCountBadge').textContent = `${STATE.refAudios.length} / ${MAX_REF_AUDIOS}`;
+  document.getElementById('btnClearAllAudios').classList.toggle('hidden', STATE.refAudios.length === 0);
+  document.getElementById('audDrop').classList.toggle('hidden', STATE.refAudios.length >= MAX_REF_AUDIOS);
+
+  const { standaloneAudioIdx } = computeAudioIndexMap();
+  STATE.refAudios.forEach((a, i) => {
+    const isTrimmed = !!(a.orig && a.path !== a.orig.path);
+    const audNum = standaloneAudioIdx[i];
+    const card = document.createElement('div');
+    card.className = 'media-box';
+    card.style.marginTop = '0';
+    card.innerHTML = `
+      <div class="row" style="justify-content:space-between;margin-bottom:5px;">
+        <div class="row" style="gap:6px;min-width:0;flex:1;">
+          <span class="badge amber">&lt;Audio ${audNum}&gt;</span>
+          <b style="font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${isTrimmed ? '[已裁切] ' : ''}${escapeHtml(a.orig_name || a.name)}</b>
+        </div>
+        <div class="row" style="gap:4px;">
+          <button class="btn sm" onclick="moveAudRef(${i},-1)" ${i===0?'disabled':''}>↑</button>
+          <button class="btn sm" onclick="moveAudRef(${i},1)" ${i===STATE.refAudios.length-1?'disabled':''}>↓</button>
+          <button class="btn sm" onclick="saveRefAudioToFav(${i})">⭐ 存常用</button>
+          <button class="btn sm" onclick="syncDurationFromAudio(${i})">同步时长</button>
+          <button class="btn sm" style="color:var(--red);" onclick="removeAudRef(${i})">删</button>
+        </div>
+      </div>
+      <audio id="audPreview_${i}" src="${a.url}" controls preload="metadata"></audio>
+      <div class="sub-note" style="margin-bottom:6px;">
+        时长 ${a.duration||'?'}s · ${a.sample_rate||'?'}Hz · ${a.channels||'?'}ch
+      </div>
+      <details ${isTrimmed ? 'open' : ''}>
+        <summary style="font-size:12px;color:#b7ceff;">✂️ ${a.trim_note || '在线裁切此音频时长'}</summary>
+        <div style="background:rgba(12,15,22,0.55);border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-top:6px;">
+          <div class="grid-2" style="margin-bottom:6px;">
+            <label class="field">开始 (秒)
+              <div class="row" style="gap:4px;flex-wrap:nowrap;">
+                <input type="number" id="audTrimStart_${i}" value="${a.trim_start}" min="0" step="0.1" autocomplete="off" />
+                <button class="btn sm" onclick="markAudioTime(${i}, 'audTrimStart_${i}')">定位</button>
+              </div>
+            </label>
+            <label class="field">结束 (0=末尾)
+              <div class="row" style="gap:4px;flex-wrap:nowrap;">
+                <input type="number" id="audTrimEnd_${i}" value="${a.trim_end}" min="0" step="0.1" autocomplete="off" />
+                <button class="btn sm" onclick="markAudioTime(${i}, 'audTrimEnd_${i}')">定位</button>
+              </div>
+            </label>
+          </div>
+          <div class="row" style="gap:6px;">
+            <button class="btn sm" id="btnTrimAudio_${i}" onclick="trimRefAudio(${i})">✂️ 裁切并应用</button>
+            ${isTrimmed ? `<button class="btn sm" onclick="restoreOrigAudio(${i})">↩ 还原原音频</button>` : ''}
+          </div>
+        </div>
+      </details>
+    `;
+    box.appendChild(card);
+  });
+  updatePromptRefHint();
+}
+
+function moveAudRef(i, d) {
+  const j = i + d;
+  if (j < 0 || j >= STATE.refAudios.length) return;
+  [STATE.refAudios[i], STATE.refAudios[j]] = [STATE.refAudios[j], STATE.refAudios[i]];
+  renderAudioRefs();
+}
+function removeAudRef(i) { STATE.refAudios.splice(i, 1); renderAudioRefs(); }
+function clearAllRefAudios() { STATE.refAudios = []; renderAudioRefs(); }
+function markAudioTime(i, inputId) {
+  const aud = document.getElementById(`audPreview_${i}`);
+  if (!aud) return;
+  document.getElementById(inputId).value = Number(aud.currentTime || 0).toFixed(1);
+}
+async function trimRefAudio(i) {
+  const a = STATE.refAudios[i];
+  if (!a) return;
+  const src = a.orig || a;
+  const start_s = parseFloat(document.getElementById(`audTrimStart_${i}`).value || '0');
+  const end_s = parseFloat(document.getElementById(`audTrimEnd_${i}`).value || '0');
+  if (end_s > 0 && end_s <= start_s) { alert('结束时间必须大于开始时间！'); return; }
+  const btn = document.getElementById(`btnTrimAudio_${i}`);
+  btn.disabled = true; btn.textContent = '⏳ 裁切中...';
+  try {
+    const r = await fetch('/api/trim_media', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: src.path, kind: 'audio', start_s, end_s }),
+    });
+    const res = await r.json();
+    if (!res.ok) throw new Error(res.error || '裁切失败');
+    Object.assign(a, {
+      path: res.path, url: res.url, duration: res.duration || 0,
+      sample_rate: res.sample_rate || a.sample_rate, channels: res.channels || a.channels,
+      trim_start: start_s, trim_end: end_s,
+      trim_note: `已裁切片段: ${start_s}s ~ ${end_s || (src.duration||'?')}s (${res.duration}s)`,
+    });
+    renderAudioRefs();
+  } catch (e) { alert('裁切失败: ' + e.message); }
+}
+function restoreOrigAudio(i) {
+  const a = STATE.refAudios[i];
+  if (!a || !a.orig) return;
+  const o = a.orig;
+  Object.assign(a, {
+    path: o.path, url: o.url, duration: o.duration || 0,
+    sample_rate: o.sample_rate || 0, channels: o.channels || 0,
+    trim_start: 0, trim_end: o.duration || 0, trim_note: '',
+  });
+  renderAudioRefs();
+}
+function syncDurationFromAudio(i) {
+  const a = STATE.refAudios[i];
+  if (!a || !a.duration) return;
+  setDuration(Number(a.duration));
+}
+
+async function handleKeyframe(which, file) {
+  if (!file) return;
+  try {
+    const info = await uploadRaw(file, which === 'first' ? 'first_frame' : 'last_frame');
+    if (which === 'first') {
+      STATE.firstFrame = info;
+      document.getElementById('ffInfo').textContent = `✅ 首帧: ${info.orig_name} (${info.width}×${info.height})`;
+    } else {
+      STATE.lastFrame = info;
+      document.getElementById('lfInfo').textContent = `✅ 尾帧: ${info.orig_name} (${info.width}×${info.height})`;
+    }
+    updatePromptRefHint();
+  } catch (e) { alert('首尾帧上传失败: ' + e.message); }
+}
+
+function clearKeyframes() {
+  STATE.firstFrame = null; STATE.lastFrame = null;
+  document.getElementById('ffInfo').textContent = '';
+  document.getElementById('lfInfo').textContent = '';
+  updatePromptRefHint();
+}
+
+function insertTagAtCursor(tag) {
+  const box = document.getElementById('promptBox');
+  const start = box.selectionStart ?? box.value.length;
+  const end = box.selectionEnd ?? box.value.length;
+  box.value = box.value.slice(0, start) + tag + box.value.slice(end);
+  box.focus();
+  box.selectionStart = box.selectionEnd = start + tag.length;
+}
+
+function updatePromptRefHint() {
+  const box = document.getElementById('promptRefHint');
+  const pills = [];
+  STATE.refImages.forEach((_, i) => pills.push({ tag: `<Picture ${i+1}>`, cls: '' }));
+  const { videoAudioIdx, standaloneAudioIdx } = computeAudioIndexMap();
+  STATE.refVideos.forEach((v, i) => {
+    if (videoAudioIdx[i] > 0) pills.push({ tag: `<Audio ${videoAudioIdx[i]}>`, cls: 'aud', tip: `来自 Video ${i+1} 音频` });
+    pills.push({ tag: `<Video ${i+1}>`, cls: 'vid', tip: v.orig_name || v.name });
+  });
+  STATE.refAudios.forEach((a, i) => {
+    pills.push({ tag: `<Audio ${standaloneAudioIdx[i]}>`, cls: 'aud', tip: a.orig_name || a.name });
+  });
+
+  const extra = [];
+  if (STATE.firstFrame) extra.push('首帧已设');
+  if (STATE.lastFrame) extra.push('尾帧已设');
+
+  if (!pills.length && !extra.length) {
+    box.innerHTML = `<span class="sub-note">当前未挂载参考素材（纯文生视频/图模式；最多支持 9图 + 3视频 + 3音频）</span>`;
+    return;
+  }
+  box.innerHTML = `<span class="sub-note">点击一键插入标签:</span>` +
+    pills.map(p => `<button type="button" class="tag-pill ${p.cls}" title="${escapeHtml(p.tip || '点击插入提示词')}" onclick="insertTagAtCursor('${p.tag}')">${escapeHtml(p.tag)}</button>`).join('') +
+    (extra.length ? `<span class="sub-note" style="margin-left:6px;">${extra.join(' · ')}</span>` : '');
+}
+
+function insertTemplate(kind) {
+  const box = document.getElementById('promptBox');
+  if (kind === 'multiref') {
+    const n = Math.max(1, STATE.refImages.length);
+    const defs = [], ret = [];
+    for (let i = 1; i <= n; i++) {
+      defs.push(`<Subject ${i}>: The person from <Picture ${i}>, keeping exact face, hairstyle, outfit, and held prop.`);
+      ret.push(`<Subject ${i}> (throughout [Shot 1]): face, identity, hair, outfit, and prop fully_preserved from <Picture ${i}>.`);
+    }
+    box.value = `subject_definitions:
+${defs.join('\n')}
+
+summary:
+[reference generation] High-energy live-action cinematic scene where ${n > 1 ? '<Subject 1> and <Subject 2> interact dynamically' : '<Subject 1> moves naturally'} with realistic camera motion and lighting.
+
+retention_analysis:
+${ret.join('\n')}
+
+detailed_description:
+[Shot 1] Live-action cinematic 35mm tracking shot with natural lighting and sharp focus. Describe exact choreography, environment, camera movement, and fabric/hair physics for ${n > 1 ? '<Subject 1> and <Subject 2>' : '<Subject 1>'}.
+
+overall_soundscape:
+Natural footsteps, fabric rustling, crisp environmental ambience matching the scene.
+
+non_diegetic_music:
+None.`;
+  } else if (kind === 'videoswap') {
+    box.value = `subject_definitions:
+<Subject 1>: The person from <Picture 1>, keeping exact face, hairstyle, build, and outfit.
+
+summary:
+[reference generation] Replace the person in <Video 1> with <Subject 1>, preserving the exact camera framing, body motion, choreography, and timing from <Video 1> while keeping the original soundtrack from <Audio 1>.
+
+retention_analysis:
+<Subject 1> (throughout [Shot 1]): face, identity, hair, and clothing fully_preserved from <Picture 1>.
+<Video 1> (throughout [Shot 1]): body motion, head turns, and camera trajectory attribute_transfer from <Video 1>.
+<Audio 1> (throughout [Shot 1]): speech and timing fully_copy from <Audio 1>.
+
+detailed_description:
+[Shot 1] Live-action cinematic shot matching the exact lens perspective, lighting, and handheld camera movement of <Video 1>. <Subject 1> performs the exact gestures, posture shifts, and synchronized expressions of the performer in <Video 1>.
+
+overall_soundscape:
+Matches <Audio 1> verbatim with synchronized lip motion and natural ambience.
+
+non_diegetic_music:
+None.`;
+  } else if (kind === 'audioref') {
+    box.value = `subject_definitions:
+<Subject 1>: The person from <Picture 1>, keeping exact face, hairstyle, expression, and clothing.
+
+summary:
+[reference generation] Live-action cinematic close-to-medium shot where <Subject 1> speaks naturally to the camera with synchronized voice and lip motion matching <Audio 1>.
+
+retention_analysis:
+<Subject 1> (throughout [Shot 1]): face, identity, natural skin, hair, and outfit fully_preserved from <Picture 1>.
+<Audio 1> (throughout [Shot 1]): voice timbre, speech rhythm, and audio fully_copy from <Audio 1>.
+
+detailed_description:
+[Shot 1] Live-action 35mm handheld medium close-up with natural soft daylight. <Subject 1> (S1) looks directly into the lens with natural subtle head movement and expressive eyes, speaking cleanly in sync with <Audio 1>: <d>[Chinese] 在这里填写与音频对应的台词内容。</d>
+
+overall_soundscape:
+Clean voice matching <Audio 1>, quiet indoor room tone, natural breath.
+
+non_diegetic_music:
+None.`;
+  }
+}
+
+function renderCkptSelect() {
+  const sel = document.getElementById('ckptSelect');
+  const showAll = document.getElementById('showAllCkpts').checked;
+  const list = showAll ? STATE.bootstrap.all_ckpts : STATE.bootstrap.h3_ckpts;
+  const prev = sel.value || STATE.bootstrap.default_ckpt;
+  sel.innerHTML = '';
+  list.forEach(c => {
+    const opt = document.createElement('option');
+    opt.value = c.name;
+    let tag = `${c.size_gb} GB`;
+    if (c.bf16_hint) tag += ' · BF16';
+    if (!c.pruned_hint && c.size_gb > 30 && !c.bf16_hint) tag += ' · ⚠️未剪枝';
+    opt.textContent = `${c.name}  [${tag}]`;
+    sel.appendChild(opt);
+  });
+  if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+  onCkptChange();
+}
+
+function onCkptChange() {
+  const name = (document.getElementById('ckptSelect').value || '').toLowerCase();
+  const dq = document.getElementById('ditQuant');
+  if (name.includes('bf16')) dq.value = 'bf16';
+  else if (name.includes('int4')) dq.value = 'w4a8';
+  else dq.value = 'int8';
+}
+
+function onScheduleChange() {
+  const key = document.getElementById('schedulePreset').value;
+  document.getElementById('customKnotsRow').classList.toggle('hidden', key !== 'custom_knots');
+  document.getElementById('freeStepsRow').classList.toggle('hidden', key !== 'free_steps');
+  if (key === 'custom_knots' && !document.getElementById('knotsInput').value) {
+    document.getElementById('knotsInput').value = STATE.bootstrap.schedules.s1_9step.knots;
+  }
+}
+
+function buildLoraSlots() {
+  const wrap = document.getElementById('loraSlots');
+  wrap.innerHTML = '';
+  const loras = STATE.bootstrap.loras || [];
+  for (let i = 0; i < 4; i++) {
+    const row = document.createElement('div');
+    row.className = 'lora-row';
+    const opts = ['<option value="">(不使用)</option>']
+      .concat(loras.map(l => `<option value="${escapeHtml(l.name)}" ${l.incompatible ? 'style="color:#ff8091"' : ''}>${l.incompatible ? '⚠️不兼容 ' : ''}${escapeHtml(l.name)} (${l.size_mb}MB)</option>`))
+      .join('');
+    row.innerHTML = `
+      <select id="lora_name_${i}">${opts}</select>
+      <input type="number" id="lora_p1_${i}" step="0.1" value="0" />
+      <input type="number" id="lora_p2_${i}" step="0.1" value="0" />
+      <select id="lora_mode_${i}">
+        <option value="fold">fold</option>
+        <option value="branch">branch</option>
+      </select>
+    `;
+    wrap.appendChild(row);
+  }
+  applyLoraPreset('combat');
+}
+
+function setLoraSlot(idx, name, p1, p2, mode='fold') {
+  const sel = document.getElementById(`lora_name_${idx}`);
+  if ([...sel.options].some(o => o.value === name)) sel.value = name;
+  else sel.value = '';
+  document.getElementById(`lora_p1_${idx}`).value = p1;
+  document.getElementById(`lora_p2_${idx}`).value = p2;
+  document.getElementById(`lora_mode_${idx}`).value = mode;
+}
+
+function applyLoraPreset(preset) {
+  for (let i = 0; i < 4; i++) setLoraSlot(i, '', 0, 0, 'fold');
+  if (preset === 'combat') {
+    setLoraSlot(0, 'minimax_h3_turbo_v4_step600_ema_pruned_comfyui.safetensors', 1.0, 1.0);
+    setLoraSlot(1, 'H3_Combat_V2.safetensors', 0.7, 0.7);
+    setLoraSlot(2, 'Motion_Repair_V2.safetensors', 0.5, 0.3);
+    setLoraSlot(3, 'H3_speed_slider_1.1.safetensors', 3.0, 3.0);
+  } else if (preset === 'turbo') {
+    setLoraSlot(0, 'minimax_h3_turbo_v4_step600_ema_pruned_comfyui.safetensors', 1.0, 1.0);
+  }
+}
+
+function alignH3Frames(n) {
+  if (n <= 1) return 1;
+  n = Math.max(5, Math.min(721, Math.round(n)));
+  const rem = (n - 5) % 17;
+  return rem === 0 ? n : n + (17 - rem);
+}
+function setSize(w, h) {
+  document.getElementById('widthVal').value = w;
+  document.getElementById('heightVal').value = h;
+  updateTwoPassSummary();
+}
+function setDuration(sec) {
+  const s = Math.max(0.2, Math.min(30, Number(sec) || 5));
+  document.getElementById('durationSec').value = Number(s.toFixed(2));
+  document.getElementById('framesVal').value = alignH3Frames(s * 24);
+  updateTwoPassSummary();
+}
+function onDurationInput() {
+  const s = parseFloat(document.getElementById('durationSec').value || '0');
+  if (s > 0) {
+    document.getElementById('framesVal').value = alignH3Frames(s * 24);
+    updateTwoPassSummary();
+  }
+}
+function setFrames(f) {
+  document.getElementById('framesVal').value = f;
+  onFramesInput();
+}
+function onFramesInput() {
+  const f = parseInt(document.getElementById('framesVal').value || '124', 10);
+  if (f <= 1) {
+    document.getElementById('durationSec').value = 0;
+  } else {
+    document.getElementById('durationSec').value = Number((f / 24).toFixed(2));
+  }
+  updateTwoPassSummary();
+}
+function setOutFps(fps) {
+  document.getElementById('outFpsVal').value = fps;
+  onOutFpsInput();
+}
+function onOutFpsInput() {
+  const fps = parseFloat(document.getElementById('outFpsVal').value || '24');
+  document.getElementById('fpsMode').classList.toggle('hidden', Math.abs(fps - 24) < 0.01);
+}
+
+function updateTwoPassSummary() {
+  const on = document.getElementById('twoPassToggle').checked;
+  const frames = parseInt(document.getElementById('framesVal').value || '121', 10);
+  const w = parseInt(document.getElementById('widthVal').value || '1280', 10);
+  const h = parseInt(document.getElementById('heightVal').value || '736', 10);
+  const scale = parseFloat(document.getElementById('upscaleFactor').value || '1.4');
+  const winOverride = parseInt(document.getElementById('winP2').value || '0', 10);
+  const box = document.getElementById('twoPassBox');
+  box.classList.toggle('hidden', !on || frames === 1);
+  if (!on || frames === 1) return;
+
+  let pw = Math.max(64, Math.round((w * scale) / 32) * 32);
+  let ph = Math.max(64, Math.round((h * scale) / 32) * 32);
+  if (Math.max(pw, ph) > 1920 || (pw * ph) > (1920 * 1088)) {
+    const r = Math.min(1920 / Math.max(pw, ph), Math.sqrt((1920 * 1088) / (pw * ph)));
+    pw = Math.max(64, Math.floor((pw * r) / 32) * 32);
+    ph = Math.max(64, Math.floor((ph * r) / 32) * 32);
+  }
+  const effWin = winOverride > 0 ? winOverride : (frames > 141 ? 141 : 0);
+  document.getElementById('twoPassPreview').textContent =
+    `二采路径: ${w}×${h} → Lanczos → ${pw}×${ph}（${effWin ? '自动滑窗 window=' + effWin : '单窗直出'}）`;
+}
+
+async function startRender() {
+  const loras = [];
+  for (let i = 0; i < 4; i++) {
+    const name = document.getElementById(`lora_name_${i}`).value;
+    if (!name) continue;
+    loras.push({
+      name,
+      weight_p1: parseFloat(document.getElementById(`lora_p1_${i}`).value || '0'),
+      weight_p2: parseFloat(document.getElementById(`lora_p2_${i}`).value || '0'),
+      mode: document.getElementById(`lora_mode_${i}`).value,
+    });
+  }
+
+  const payload = {
+    checkpoint: document.getElementById('ckptSelect').value,
+    dit_quant: document.getElementById('ditQuant').value,
+    vae_dec: document.getElementById('vaeDec').value,
+    vae_enc: document.getElementById('vaeEnc').value,
+    sampler: document.getElementById('sampler').value,
+    shift: document.getElementById('shift').value,
+    spark: document.getElementById('sparkToggle').checked,
+    vram_budget: document.getElementById('vramBudget').value,
+    cfg: parseFloat(document.getElementById('cfgScale').value || '1.0'),
+    seed: parseInt(document.getElementById('seedVal').value || '42', 10),
+    crf: parseInt(document.getElementById('crfVal').value || '16', 10),
+    schedule_preset: document.getElementById('schedulePreset').value,
+    knots: document.getElementById('knotsInput').value,
+    steps: parseInt(document.getElementById('stepsInput').value || '12', 10),
+    width: parseInt(document.getElementById('widthVal').value || '1280', 10),
+    height: parseInt(document.getElementById('heightVal').value || '736', 10),
+    frames: parseInt(document.getElementById('framesVal').value || '121', 10),
+    output_fps: parseFloat(document.getElementById('outFpsVal').value || '24'),
+    fps_mode: document.getElementById('fpsMode').value,
+    audio_mode: document.getElementById('audioMode').value,
+    two_pass: document.getElementById('twoPassToggle').checked,
+    drop_ref_video_p2: document.getElementById('dropRefVideoP2').checked,
+    upscale_factor: parseFloat(document.getElementById('upscaleFactor').value || '1.4'),
+    window_frames_p2: parseInt(document.getElementById('winP2').value || '0', 10),
+    pass2_knots: document.getElementById('p2Knots').value,
+    subfolder: document.getElementById('subfolder').value,
+    job_name: document.getElementById('jobName').value,
+    prompt: document.getElementById('promptBox').value,
+    prompt_neg: document.getElementById('promptNegBox').value,
+    loras,
+    ref_images: STATE.refImages,
+    ref_videos: STATE.refVideos.map(v => ({
+      name: v.orig_name || v.name,
+      path: v.path,
+      size_spec: v.size_spec || 'orig',
+      use_audio: !!(v.has_audio && v.use_audio),
+    })),
+    ref_tokens: document.getElementById('refTokens').value,
+    ref_audios: STATE.refAudios.map(a => ({
+      name: a.orig_name || a.name,
+      path: a.path,
+    })),
+    first_frame: STATE.firstFrame,
+    last_frame: STATE.lastFrame,
+  };
+
+  if (!payload.prompt.trim()) {
+    alert('请先填写提示词！');
+    return;
+  }
+
+  document.getElementById('logBox').textContent = '';
+  document.getElementById('latestOutputs').innerHTML = '';
+  STATE.logCursor = 0;
+
+  const r = await fetch('/api/render', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const res = await r.json();
+  if (!res.ok) {
+    alert(res.error || '启动失败');
+    return;
+  }
+  pollStatus();
+}
+
+async function stopRender() {
+  if (!confirm('确认立即中止当前渲染并释放显存？')) return;
+  await fetch('/api/stop', { method: 'POST' });
+}
+
+async function pollStatus() {
+  try {
+    const st = await apiGet(`/api/status?since=${STATE.logCursor}`);
+    const running = st.state === 'running';
+    document.getElementById('btnStart').disabled = running;
+    document.getElementById('btnStop').disabled = !running;
+
+    const badge = document.getElementById('statusBadge');
+    const map = {
+      idle: ['就绪', ''],
+      running: ['渲染中...', 'amber'],
+      done: ['✅ 完成', 'green'],
+      error: ['❌ 失败', ''],
+      aborted: ['⏹ 已中止', ''],
+    };
+    const [txt, cls] = map[st.state] || [st.state, ''];
+    badge.textContent = txt;
+    badge.className = 'badge ' + cls;
+
+    document.getElementById('progFill').style.width = `${st.progress || 0}%`;
+    document.getElementById('phaseText').textContent = st.phase || '等待任务...';
+    document.getElementById('elapsedText').textContent = `${st.elapsed_s || 0}s`;
+
+    const errEl = document.getElementById('errBanner');
+    if (st.state === 'error' && st.error) {
+      errEl.textContent = '❌ ' + st.error;
+      errEl.classList.remove('hidden');
+    } else {
+      errEl.classList.add('hidden');
+    }
+    if (st.cmd_preview) {
+      document.getElementById('cmdPreviewBox').textContent = st.cmd_preview;
+    }
+
+    if (st.logs && st.logs.length) {
+      const box = document.getElementById('logBox');
+      box.textContent += (box.textContent ? '\n' : '') + st.logs.join('\n');
+      box.scrollTop = box.scrollHeight;
+      STATE.logCursor = st.total_logs;
+    }
+
+    if (st.outputs && st.outputs.length) {
+      renderLatestOutputs(st.outputs);
+    }
+
+    if (STATE.lastState === 'running' && !running) {
+      loadGallery();
+    }
+    STATE.lastState = st.state;
+  } catch (e) {}
+}
+
+let renderedOutputKeys = '';
+function renderLatestOutputs(outputs) {
+  const key = outputs.map(o => o.rel).join('|');
+  if (key === renderedOutputKeys) return;
+  renderedOutputKeys = key;
+  const wrap = document.getElementById('latestOutputs');
+  wrap.innerHTML = '';
+  outputs.forEach(o => {
+    const isImg = /\.(png|jpg|jpeg|webp)$/i.test(o.rel);
+    const card = document.createElement('div');
+    card.className = 'result-card';
+    card.innerHTML = `
+      <div class="row" style="justify-content:space-between;">
+        <b>${escapeHtml(o.label)}</b>
+        <span class="sub-note">${escapeHtml(o.rel)}</span>
+      </div>
+      ${isImg ? `<img src="${o.url}" />` : `<video src="${o.url}" controls></video>`}
+    `;
+    wrap.appendChild(card);
+  });
+}
+
+async function pollGpu() {
+  try {
+    const g = await apiGet('/api/gpu');
+    const pill = document.getElementById('gpuPill');
+    if (g.ok) {
+      const used = (g.vram_used_mb / 1024).toFixed(1);
+      const tot = (g.vram_total_mb / 1024).toFixed(1);
+      pill.innerHTML = `<span class="gpu-dot"></span><b>${escapeHtml(g.name)}</b><span>VRAM <b>${used}/${tot} GB</b></span><span>GPU <b>${g.util_pct}%</b></span><span>${g.temp_c}°C · ${g.power_w}W</span>`;
+    } else {
+      pill.innerHTML = `<span>GPU 遥测不可用</span>`;
+    }
+  } catch (e) {}
+}
+
+// ==================== GALLERY ====================
+async function loadGallery() {
+  const res = await apiGet('/api/gallery');
+  STATE.galleryItems = res.items || [];
+  const folders = [...new Set(STATE.galleryItems.map(x => x.folder))].sort();
+  const fSel = document.getElementById('galleryFolderFilter');
+  const prev = fSel.value;
+  fSel.innerHTML = '<option value="">全部目录 (' + STATE.galleryItems.length + ')</option>' +
+    folders.map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join('');
+  if (folders.includes(prev)) fSel.value = prev;
+  renderGalleryList();
+}
+
+function renderGalleryList() {
+  const folder = document.getElementById('galleryFolderFilter').value;
+  const q = (document.getElementById('gallerySearch').value || '').trim().toLowerCase();
+  const filtered = STATE.galleryItems.filter(x =>
+    (!folder || x.folder === folder) && (!q || x.rel.toLowerCase().includes(q))
+  );
+  document.getElementById('galleryCount').textContent = `共 ${filtered.length} 个成片文件（按最新排序）`;
+  const list = document.getElementById('galleryList');
+  list.innerHTML = '';
+  filtered.forEach(item => {
+    const div = document.createElement('div');
+    div.className = 'g-item';
+    div.onclick = () => selectGalleryItem(item, div);
+    div.innerHTML = `
+      <div class="g-name">${item.ext === '.mp4' ? '🎬' : '🖼️'} ${escapeHtml(item.name)}</div>
+      <div class="g-sub">
+        <span>${escapeHtml(item.folder)} · ${item.size_mb} MB ${item.has_txt ? '· 📄TXT' : ''}</span>
+        <span>${item.mtime_str}</span>
+      </div>
+    `;
+    list.appendChild(div);
+  });
+}
+
+async function selectGalleryItem(item, el) {
+  document.querySelectorAll('.g-item').forEach(x => x.classList.remove('active'));
+  el.classList.add('active');
+  STATE.viewerItem = item;
+  document.getElementById('viewerTitle').textContent = item.rel;
+  document.getElementById('btnFavFromGallery').classList.remove('hidden');
+  document.getElementById('btnFavFromGallery').textContent = item.ext === '.mp4' ? '⭐ 存为常用视频' : '⭐ 存为常用图片';
+  const wrap = document.getElementById('viewerMediaWrap');
+  if (item.ext === '.mp4') {
+    wrap.innerHTML = `<video class="viewer-video" src="${item.url}" controls autoplay loop></video>`;
+  } else {
+    wrap.innerHTML = `<img class="viewer-video" src="${item.url}" style="object-fit:contain;" />`;
+  }
+  const pre = document.getElementById('viewerSidecar');
+  const sc = await apiGet('/api/sidecar?path=' + encodeURIComponent(item.rel));
+  if (sc.ok && sc.text) {
+    pre.textContent = sc.text;
+    pre.classList.remove('hidden');
+    STATE.viewerPrompt = sc.prompt || '';
+    document.getElementById('btnCopyPrompt').classList.toggle('hidden', !STATE.viewerPrompt);
+    document.getElementById('btnLoadPrompt').classList.toggle('hidden', !STATE.viewerPrompt);
+  } else {
+    pre.textContent = '（该视频暂无同名 .txt 配置文件）';
+    pre.classList.remove('hidden');
+    STATE.viewerPrompt = '';
+    document.getElementById('btnCopyPrompt').classList.add('hidden');
+    document.getElementById('btnLoadPrompt').classList.add('hidden');
+  }
+}
+
+function saveGalleryItemToFav() {
+  const item = STATE.viewerItem;
+  if (!item) return;
+  const kind = item.ext === '.mp4' ? 'video' : 'image';
+  const outRoot = (STATE.bootstrap && STATE.bootstrap.output_dir) ? STATE.bootstrap.output_dir.replace(/[\\/]+$/, '') : 'output';
+  const sep = outRoot.includes('\\') ? '\\' : '/';
+  const fullPath = outRoot + sep + item.rel.replace(/[\\/]/g, sep);
+  const defName = item.name.replace(/\.[^.]+$/, '');
+  saveFileToFav(fullPath, kind, defName);
+}
+
+function copyViewerPrompt() {
+  if (!STATE.viewerPrompt) return;
+  navigator.clipboard.writeText(STATE.viewerPrompt).then(() => showToast('📋 已复制提示词'));
+}
+function loadViewerPromptToStudio() {
+  if (!STATE.viewerPrompt) return;
+  document.getElementById('promptBox').value = STATE.viewerPrompt;
+  switchTab('studio');
+  showToast('↩️ 已载入提示词到生成页');
+}
+
+// ==================== FAVORITES LIBRARY ====================
+async function loadFavorites() {
+  const res = await apiGet('/api/favorites');
+  STATE.favorites = res.items || [];
+  document.getElementById('favCountBadge').textContent = String(STATE.favorites.length);
+  renderFavDropdowns();
+  renderFavoritesGrid();
+}
+
+function renderFavDropdowns() {
+  const imgs = STATE.favorites.filter(x => x.kind === 'image');
+  const vids = STATE.favorites.filter(x => x.kind === 'video');
+  const auds = STATE.favorites.filter(x => x.kind === 'audio');
+
+  const iSel = document.getElementById('favImgSelect');
+  iSel.innerHTML = `<option value="">⭐ 常用图片 (${imgs.length})...</option>` +
+    imgs.map(x => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.label)} (${x.width}×${x.height})</option>`).join('');
+
+  const vSel = document.getElementById('favVidSelect');
+  vSel.innerHTML = `<option value="">⭐ 常用视频 (${vids.length})...</option>` +
+    vids.map(x => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.label)} (${x.duration||'?'}s)</option>`).join('');
+
+  const aSel = document.getElementById('favAudSelect');
+  aSel.innerHTML = `<option value="">⭐ 常用音频 (${auds.length})...</option>` +
+    auds.map(x => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.label)} (${x.duration||'?'}s)</option>`).join('');
+}
+
+function setFavFilter(kind, btn) {
+  STATE.favFilter = kind;
+  ['favFilterAll','favFilterImage','favFilterVideo','favFilterAudio'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('active');
+  });
+  if (btn) btn.classList.add('active');
+  renderFavoritesGrid();
+}
+
+function renderFavoritesGrid() {
+  const wrap = document.getElementById('favGridWrap');
+  if (!wrap) return;
+  const q = (document.getElementById('favSearch')?.value || '').trim().toLowerCase();
+  const list = STATE.favorites.filter(x =>
+    (STATE.favFilter === 'all' || x.kind === STATE.favFilter) &&
+    (!q || x.label.toLowerCase().includes(q) || x.filename.toLowerCase().includes(q))
+  );
+  wrap.innerHTML = '';
+  if (!list.length) {
+    wrap.innerHTML = `<div class="card" style="grid-column:1/-1;text-align:center;color:var(--muted);padding:32px;">暂无符合条件的常用素材，点击上方「+ 上传常用图片 / 视频 / 音频」或在生成页点击「⭐ 存常用」添加。</div>`;
+    return;
+  }
+  list.forEach(item => {
+    const card = document.createElement('div');
+    card.className = 'fav-card';
+    let mediaHtml = '';
+    let metaText = '';
+    let kindBadge = '';
+    if (item.kind === 'image') {
+      kindBadge = '<span class="badge">图片</span>';
+      mediaHtml = `<img src="${item.url}" loading="lazy" />`;
+      metaText = `${item.width}×${item.height} · MAX: ${item.max_spec || 'auto'}`;
+    } else if (item.kind === 'video') {
+      kindBadge = '<span class="badge green">视频</span>';
+      mediaHtml = `<video src="${item.url}" controls preload="metadata"></video>`;
+      metaText = `${item.width||'?'}×${item.height||'?'} · ${item.fps||'?'}fps · ${item.duration||'?'}s · ${item.has_audio ? '有音轨' : '无音轨'}`;
+    } else {
+      kindBadge = '<span class="badge amber">音频</span>';
+      mediaHtml = `<audio src="${item.url}" controls preload="metadata"></audio>`;
+      metaText = `${item.duration||'?'}s · ${item.sample_rate||'?'}Hz · ${item.channels||'?'}ch`;
+    }
+    const safeId = escapeHtml(item.id);
+    card.innerHTML = `
+      <div class="fav-media">${mediaHtml}</div>
+      <div class="fav-label-row" id="favLblRow_${safeId}">
+        <span class="fav-label" title="点击改名按钮仅修改前端显示名">${kindBadge} ${escapeHtml(item.label)}</span>
+        <button class="btn sm" onclick="startInlineRename('${safeId}')">✏️ 改名</button>
+      </div>
+      <div class="sub-note">${metaText}</div>
+      <div class="fav-disk" title="底层磁盘安全ASCII路径（改名时永不变动）">磁盘: ${escapeHtml(item.filename)}</div>
+      <div class="row" style="justify-content:space-between;margin-top:auto;">
+        <button class="btn sm" style="border-color:var(--accent);color:#b7ceff;" onclick="useFavoriteById('${safeId}', true)">➕ 加入当前生成</button>
+        <button class="btn sm" style="color:var(--red);" onclick="deleteFavorite('${safeId}')">🗑️ 删除</button>
+      </div>
+    `;
+    wrap.appendChild(card);
+  });
+}
+
+function startInlineRename(fid) {
+  const item = STATE.favorites.find(x => x.id === fid);
+  if (!item) return;
+  const row = document.getElementById('favLblRow_' + fid);
+  if (!row) return;
+  row.innerHTML = `
+    <input type="text" id="favRenameInput_${escapeHtml(fid)}" value="${escapeHtml(item.label)}" style="padding:4px 8px;font-size:12.5px;" autocomplete="off" />
+    <button class="btn sm" style="color:var(--green);" onclick="commitInlineRename('${escapeHtml(fid)}')">保存</button>
+    <button class="btn sm" onclick="renderFavoritesGrid()">取消</button>
+  `;
+  const inp = document.getElementById('favRenameInput_' + fid);
+  inp.focus();
+  inp.select();
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Enter') commitInlineRename(fid);
+    if (e.key === 'Escape') renderFavoritesGrid();
+  });
+}
+
+async function commitInlineRename(fid) {
+  const inp = document.getElementById('favRenameInput_' + fid);
+  if (!inp) return;
+  const label = inp.value.trim();
+  if (!label) { alert('显示名称不能为空'); return; }
+  const r = await fetch('/api/favorites/rename', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: fid, label }),
+  });
+  const res = await r.json();
+  if (!res.ok) { alert('改名失败: ' + (res.error || '')); return; }
+  await loadFavorites();
+  showToast(`✏️ 前端显示名已改为：${label}`);
+}
+
+async function deleteFavorite(fid) {
+  const item = STATE.favorites.find(x => x.id === fid);
+  if (!item || !confirm(`确定删除常用素材「${item.label}」？`)) return;
+  await fetch('/api/favorites/delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: fid }),
+  });
+  await loadFavorites();
+  showToast(`🗑️ 已删除：${item.label}`);
+}
+
+async function uploadDirectToFav(kind, files) {
+  if (!files || !files.length) return;
+  let okCount = 0;
+  for (const f of files) {
+    let label = f.name.replace(/\.[^.]+$/, '');
+    if (files.length === 1) {
+      const asked = prompt(`给上传的常用${kind === 'image' ? '图片' : (kind === 'video' ? '视频' : '音频')}起个前端显示名称：`, label);
+      if (asked === null) continue;
+      if (asked.trim()) label = asked.trim();
+    }
+    const url = `/api/favorites/upload?kind=${encodeURIComponent(kind)}&name=${encodeURIComponent(f.name)}&label=${encodeURIComponent(label)}`;
+    const r = await fetch(url, { method: 'POST', body: f });
+    const res = await r.json();
+    if (!res.ok) alert(`上传 ${f.name} 失败: ` + (res.error || ''));
+    else okCount++;
+  }
+  if (okCount > 0) {
+    await loadFavorites();
+    showToast(`⭐ 已添加 ${okCount} 个常用素材`);
+  }
+}
+
+function useFavoriteById(fid, goStudio) {
+  const item = STATE.favorites.find(x => x.id === fid);
+  if (item) useFavoriteInStudio(item, goStudio);
+}
+
+function useFavoriteInStudio(item, goStudio) {
+  if (item.kind === 'image') {
+    if (STATE.refImages.length >= MAX_REF_IMAGES) {
+      showToast(`⚠️ 参考图片已达上限 (${MAX_REF_IMAGES} 张)`);
+      return;
+    }
+    STATE.refImages.push({
+      name: item.label,
+      path: item.path,
+      url: item.url,
+      width: item.width || 0,
+      height: item.height || 0,
+      max_spec: item.max_spec || '0.92mp',
+      size_spec: item.max_spec || '0.92mp',
+    });
+    renderImageRefs();
+    showToast(`🖼️ 已加入参考图 <Picture ${STATE.refImages.length}>：${item.label}`);
+  } else if (item.kind === 'video') {
+    if (STATE.refVideos.length >= MAX_REF_VIDEOS) {
+      showToast(`⚠️ 参考视频已达上限 (${MAX_REF_VIDEOS} 条)`);
+      return;
+    }
+    STATE.refVideos.push(makeVideoEntry({ ...item, orig_name: item.label }));
+    renderVideoRefs();
+    renderAudioRefs();
+    showToast(`🎥 已加入参考视频 <Video ${STATE.refVideos.length}>：${item.label}`);
+  } else if (item.kind === 'audio') {
+    if (STATE.refAudios.length >= MAX_REF_AUDIOS) {
+      showToast(`⚠️ 独立参考音频已达上限 (${MAX_REF_AUDIOS} 条)`);
+      return;
+    }
+    STATE.refAudios.push(makeAudioEntry({ ...item, orig_name: item.label }));
+    renderAudioRefs();
+    const { standaloneAudioIdx } = computeAudioIndexMap();
+    const n = standaloneAudioIdx[standaloneAudioIdx.length - 1];
+    showToast(`🎵 已加入参考音频 <Audio ${n}>：${item.label}`);
+  }
+  if (goStudio) switchTab('studio');
+}
+
+// ==================== PROMPT PRESETS ====================
+async function loadPromptPresets() {
+  const res = await apiGet('/api/prompts');
+  STATE.promptPresets = res.items || [];
+  const sel = document.getElementById('promptPresetSelect');
+  sel.innerHTML = `<option value="">常用提示词 (${STATE.promptPresets.length})...</option>` +
+    STATE.promptPresets.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
+}
+
+async function savePromptPreset() {
+  const text = document.getElementById('promptBox').value.trim();
+  if (!text) { alert('提示词为空，无法保存'); return; }
+  const name = prompt('给当前提示词起个名字：', '我的提示词_' + new Date().toLocaleTimeString('zh-CN', {hour12:false}));
+  if (!name || !name.trim()) return;
+  const r = await fetch('/api/prompts/save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: name.trim(), text }),
+  });
+  const res = await r.json();
+  if (res.ok) { await loadPromptPresets(); showToast('⭐ 提示词已保存'); }
+}
+
+function loadPromptPreset() {
+  const id = document.getElementById('promptPresetSelect').value;
+  const p = STATE.promptPresets.find(x => x.id === id);
+  if (!p) return;
+  document.getElementById('promptBox').value = p.text;
+  showToast(`✍️ 已载入提示词：${p.name}`);
+}
+
+async function deletePromptPreset() {
+  const id = document.getElementById('promptPresetSelect').value;
+  if (!id || !confirm('确认删除选中的常用提示词？')) return;
+  await fetch('/api/prompts/delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id }),
+  });
+  await loadPromptPresets();
+  showToast('🗑️ 已删除常用提示词');
+}
+
+// ==================== SETTINGS PERSISTENCE ====================
+const PERSIST_IDS = ['ckptSelect','ditQuant','sampler','shift','vaeDec','vaeEnc','vramBudget','schedulePreset','knotsInput','stepsInput','cfgScale','seedVal','crfVal','widthVal','heightVal','durationSec','outFpsVal','framesVal','fpsMode','upscaleFactor','winP2','p2Knots','subfolder','audioMode'];
+const PERSIST_CHECKS = ['sparkToggle','twoPassToggle','dropRefVideoP2'];
+
+function saveSettingsLocal() {
+  try {
+    const obj = {};
+    PERSIST_IDS.forEach(id => { const el = document.getElementById(id); if (el) obj[id] = el.value; });
+    PERSIST_CHECKS.forEach(id => { const el = document.getElementById(id); if (el) obj[id] = el.checked; });
+    obj.loras = [0,1,2,3].map(i => ({
+      name: document.getElementById(`lora_name_${i}`)?.value || '',
+      p1: document.getElementById(`lora_p1_${i}`)?.value || '0',
+      p2: document.getElementById(`lora_p2_${i}`)?.value || '0',
+      mode: document.getElementById(`lora_mode_${i}`)?.value || 'fold',
+    }));
+    localStorage.setItem('tela_h3_studio_cfg_v2', JSON.stringify(obj));
+  } catch (e) {}
+}
+
+function restoreSettingsLocal() {
+  try {
+    const raw = localStorage.getItem('tela_h3_studio_cfg_v2');
+    if (!raw) return;
+    const obj = JSON.parse(raw);
+    PERSIST_IDS.forEach(id => {
+      const el = document.getElementById(id);
+      if (!el || obj[id] === undefined) return;
+      if (el.tagName === 'SELECT' && ![...el.options].some(o => o.value === String(obj[id]))) return;
+      el.value = obj[id];
+    });
+    PERSIST_CHECKS.forEach(id => {
+      const el = document.getElementById(id);
+      if (el && obj[id] !== undefined) el.checked = !!obj[id];
+    });
+    if (Array.isArray(obj.loras)) {
+      obj.loras.forEach((l, i) => { if (i < 4) setLoraSlot(i, l.name, l.p1, l.p2, l.mode || 'fold'); });
+    }
+    onScheduleChange();
+    onOutFpsInput();
+    updateTwoPassSummary();
+  } catch (e) {}
+}
+
+function resetDefaultSettings() {
+  localStorage.removeItem('tela_h3_studio_cfg_v2');
+  document.getElementById('ckptSelect').value = STATE.bootstrap.default_ckpt;
+  onCkptChange();
+  document.getElementById('sampler').value = 'er_sde';
+  document.getElementById('shift').value = '12/3';
+  document.getElementById('vaeDec').value = 'fp16';
+  document.getElementById('vaeEnc').value = 'fp16';
+  document.getElementById('vramBudget').value = '10gb';
+  document.getElementById('schedulePreset').value = 's1_9step';
+  onScheduleChange();
+  document.getElementById('cfgScale').value = '1.0';
+  document.getElementById('seedVal').value = '42';
+  document.getElementById('crfVal').value = '16';
+  document.getElementById('sparkToggle').checked = true;
+  document.getElementById('twoPassToggle').checked = true;
+  document.getElementById('dropRefVideoP2').checked = true;
+  setSize(1280, 736);
+  setDuration(5);
+  setOutFps(24);
+  document.getElementById('upscaleFactor').value = '1.4';
+  document.getElementById('winP2').value = '0';
+  document.getElementById('p2Knots').value = '0.8466,0.7523,0.5873,0.3032,0.0';
+  document.getElementById('audioMode').value = 'generate';
+  applyLoraPreset('combat');
+  updateTwoPassSummary();
+  saveSettingsLocal();
+  showToast('🔄 已恢复满血默认配置 (S1 + er_sde + FP16 VAE)');
+}
+
+function escapeHtml(s) {
+  return String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+async function init() {
+  wireDrop('imgDrop', handleImageFiles);
+  wireDrop('vidDrop', handleVideoFiles);
+  wireDrop('audDrop', handleAudioFiles);
+
+  STATE.bootstrap = await apiGet('/api/bootstrap');
+
+  // Schedules
+  const sSel = document.getElementById('schedulePreset');
+  Object.entries(STATE.bootstrap.schedules || {}).forEach(([k, v]) => {
+    const opt = document.createElement('option');
+    opt.value = k;
+    opt.textContent = v.label;
+    sSel.appendChild(opt);
+  });
+  sSel.value = 's1_9step';
+  onScheduleChange();
+
+  renderCkptSelect();
+  buildLoraSlots();
+  restoreSettingsLocal();
+  updateTwoPassSummary();
+  updatePromptRefHint();
+
+  await Promise.all([loadFavorites(), loadPromptPresets()]);
+
+  // Auto-save user settings on any change
+  document.getElementById('tab-studio').addEventListener('change', saveSettingsLocal);
+
+  pollGpu();
+  pollStatus();
+
+  setInterval(pollGpu, 3000);
+  setInterval(pollStatus, 1500);
+}
+
+init();
+</script>
+</body>
+</html>

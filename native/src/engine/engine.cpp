@@ -347,6 +347,7 @@ std::string identity_of(const Options& o) {
   if (o.is_vae_encode_int8) id += "|vae_enc_int8=1";
   if (o.vae_decode_precision == vae::DecodePrecision::int4) id += "|vae_dec=int4";
   else if (o.vae_decode_precision == vae::DecodePrecision::int8_bf16) id += "|vae_dec=int8_bf16";
+  else if (o.vae_decode_precision == vae::DecodePrecision::fp16) id += "|vae_dec=fp16";
   if (o.text_precision == text_encoder::WeightPrecision::int4) id += "|text_int4=1";
   else if (o.text_precision == text_encoder::WeightPrecision::w4a8) id += "|text=w4a8";
   else if (o.text_precision == text_encoder::WeightPrecision::nvfp4) id += "|text=nvfp4";
@@ -393,7 +394,7 @@ Cache make_cache(h3_engine& e) {
         Geometry pg = g;
         if (e.active_prompt_frames > 0 && pg.guide_frames > e.active_prompt_frames) pg.guide_frames = e.active_prompt_frames;
         return ensure_codecs(e).encode_prompt(in, pg, e.model.arena, e.stream, e.options.is_cache, e.active_gazes, cap,
-                                              picture_label_of(e), e.active_keyframes);
+                                              picture_label_of(e), e.active_keyframes, e.active_multi_refs);
       },
       .sheets = [&e](const h3_inputs& in, const Geometry& g) { return ensure_codecs(e).encode_sheets(in, g, e.model.arena, e.stream); },
       .guide = [&e](const h3_inputs& in, const Geometry& g) { return ensure_codecs(e).encode_guide(in, g, e.model.arena, e.stream); },
@@ -631,6 +632,8 @@ struct RenderState {
   std::vector<float> canvas_render_mask;
   Canvas encoded_canvas;
   std::vector<RefModBlock> refmod_blocks;
+  MultiRefPromptInputs multi_ref_prompt;
+  std::vector<MultiRefBlock> multi_ref_blocks;
   int canvas_frames = 0, canvas_w = 0, canvas_h = 0;
   std::string name = "render";
   double prompt_ms = 0, sheet_ms = 0, guide_ms = 0, sound_ms = 0, keyframe_ms = 0;
@@ -662,8 +665,10 @@ ConditioningResult encode_conditioning(h3_engine& e, RenderState& s, Codecs& cod
 
   e.active_gazes = (cond.gazes && e.options.codec_opsd.is_vlm_drop) ? &*cond.gazes : nullptr;
   e.active_keyframes = s.keyframes.empty() ? nullptr : &s.keyframes;
+  e.active_multi_refs = s.multi_ref_prompt.empty() ? nullptr : &s.multi_ref_prompt;
   e.active_prompt_frames = s.wplan.is_windowed() ? window_pixel_frames(s.wplan.window_t) : 0;
-  const Cache::Result encoded = e.cache.refresh(s.eff, s.geometry, !e.options.is_cache, e.active_keyframes);
+  const bool bypass_cache = !e.options.is_cache || !s.multi_ref_prompt.empty();
+  const Cache::Result encoded = e.cache.refresh(s.eff, s.geometry, bypass_cache, e.active_keyframes);
   out.encode_ms = since_ms(mark), out.is_cache_hit = encoded.is_hit;
   if (s.relay.fn) { s.relay.base.encode_ms = out.encode_ms; s.relay.emit(H3_STAGE_ENCODE_DONE, out.encode_ms); }
   s.prompt_ms = encoded.prompt_ms, s.sheet_ms = encoded.sheet_ms, s.guide_ms = encoded.guide_ms, s.sound_ms = encoded.sound_ms,
@@ -681,7 +686,7 @@ ConditioningResult encode_conditioning(h3_engine& e, RenderState& s, Codecs& cod
     cond.cfg_encoded->prompt_neg = codecs.encode_prompt(
         neg_in, neg_geom, e.model.arena, e.stream, e.options.is_cache,
         (cond.gazes && e.options.codec_opsd.is_vlm_drop) ? &*cond.gazes : nullptr, false, picture_label_of(e),
-        e.active_keyframes);
+        e.active_keyframes, e.active_multi_refs);
     const double neg_ms = since_ms(neg_t0);
     s.prompt_ms += neg_ms, out.encode_ms += neg_ms;
   }
@@ -707,7 +712,7 @@ std::vector<Prompt> encode_window_prompts(h3_engine& e, RenderState& s, Codecs& 
     win_prompts.push_back(codecs.encode_prompt(
         wp_in, wp_geom, e.model.arena, e.stream, e.options.is_cache,
         (cond.gazes && e.options.codec_opsd.is_vlm_drop) ? &*cond.gazes : nullptr, false, picture_label_of(e),
-        e.active_keyframes));
+        e.active_keyframes, e.active_multi_refs));
   }
   const double sp_ms = since_ms(sp_t0);
   s.prompt_ms += sp_ms, out.encode_ms += sp_ms;
@@ -831,15 +836,111 @@ std::string format_window_blend(const WindowBlend& b) {
   return "auto";
 }
 
+void encode_multi_refs_stage(h3_engine& e, RenderState& s, Codecs& codecs, h3_outputs& out) {
+  if (e.options.ref_videos.empty() && e.options.ref_audios.empty()) return;
+  const auto m0 = Clock::now();
+  const bool allow_audio =
+      e.model.weights.has_audio && s.eff_pack.audio_mode != AudioMode::none && s.geometry.frames > 1;
+  auto adapt_video_size = [](int vw, int vh, double mp) -> std::pair<int, int> {
+    auto r32 = [](double v) { return std::max(32, int(std::nearbyint(v / 32.0)) * 32); };
+    if (mp > 0.0) {
+      const double scale = std::sqrt(mp * 1024.0 * 1024.0 / (double(vw) * vh));
+      return {r32(vw * scale), r32(vh * scale)};
+    }
+    const double ratio = double(vw) / double(vh);
+    double cw = ratio >= 1.0 ? 768.0 * ratio : 768.0;
+    double ch = ratio >= 1.0 ? 768.0 : 768.0 / ratio;
+    constexpr double max_px = 768.0 * 1344.0;
+    if (cw * ch > max_px) {
+      const double sc = std::sqrt(max_px / (cw * ch));
+      cw *= sc;
+      ch *= sc;
+    }
+    const int tw = r32(cw), th = r32(ch);
+    if (vw * vh < tw * th) return {r32(vw), r32(vh)};
+    return {tw, th};
+  };
+
+  for (std::size_t i = 0; i < e.options.ref_videos.size(); ++i) {
+    const RefVideoSpec& rv = e.options.ref_videos[i];
+    check_file(rv.path, "ref_video");
+    const Clip clip = read_clip(rv.path, s.geometry.frames);
+    if (clip.count < 5 || clip.width <= 0 || clip.height <= 0)
+      throw std::runtime_error("ref_video " + std::to_string(i + 1) + " needs at least 5 frames");
+    int nf = std::min(clip.count, s.geometry.frames);
+    nf = ((nf - 5) / 17) * 17 + 5;
+    if (nf < 5) throw std::runtime_error("ref_video " + std::to_string(i + 1) + " has fewer than 5 valid frames");
+    const auto [tw, th] = adapt_video_size(clip.width, clip.height, rv.megapixels);
+    const std::vector<std::uint8_t> rgb = vae::fit_cover(clip.frames.data(), nf, clip.width, clip.height, tw, th);
+
+    MultiRefBlock blk;
+    blk.kind = MultiRefBlock::Kind::video;
+    const std::size_t need = codecs.canvas_encode_scratch_bytes(nf, th, tw);
+    ensure_vram(e, need, std::size_t(512) << 20);
+    blk.video_latent = codecs.encode_canvas(rgb.data(), nf, th, tw, e.model.arena, e.stream);
+    blk.t = latent_frames(nf);
+    blk.h = th / 16;
+    blk.w = tw / 16;
+
+    bool has_vid_audio = false;
+    if (rv.include_audio && allow_audio && !clip.audio.empty() && clip.audio_rate > 0) {
+      const int max_samples = int(std::min<double>(clip.audio.size() / 2, std::nearbyint(double(nf) / 24.0 * clip.audio_rate)));
+      if (max_samples > 0) {
+        ensure_vram(e, std::size_t(512) << 20, std::size_t(512) << 20);
+        auto [alat, at] = codecs.encode_audio_ref(clip.audio.data(), max_samples, 2, clip.audio_rate, e.model.arena, e.stream);
+        blk.audio_latent = std::move(alat);
+        blk.audio_t = at;
+        has_vid_audio = (at > 0);
+      }
+    }
+    s.multi_ref_blocks.push_back(std::move(blk));
+
+    // Sample 2 fps frames for Qwen3-VL prompt presentation (every 12th frame at 24fps)
+    MultiRefPromptVideo pv;
+    pv.width = tw;
+    pv.height = th;
+    pv.has_audio = has_vid_audio;
+    const std::size_t fbytes = std::size_t(th) * tw * 3;
+    for (int f = 0; f < nf; f += 12) {
+      const std::uint8_t* src = rgb.data() + std::size_t(f) * fbytes;
+      pv.rgb.insert(pv.rgb.end(), src, src + fbytes);
+      ++pv.frames;
+    }
+    s.multi_ref_prompt.videos.push_back(std::move(pv));
+    log("multi_ref", std::format("video={} {}x{} {}f audio={}", i + 1, tw, th, nf, has_vid_audio ? "on" : "off"));
+  }
+
+  for (std::size_t i = 0; i < e.options.ref_audios.size(); ++i) {
+    if (!allow_audio) continue;
+    const fs::path& ap = e.options.ref_audios[i];
+    check_file(ap, "ref_audio");
+    const Pcm pcm = read_pcm(ap);
+    const int total_samples = int(pcm.samples.size() / 2);
+    const int cut_samples = int(std::min<double>(total_samples, std::nearbyint(double(s.geometry.frames) / 24.0 * pcm.rate)));
+    if (cut_samples <= 0) throw std::runtime_error("ref_audio " + std::to_string(i + 1) + " is empty");
+    ensure_vram(e, std::size_t(512) << 20, std::size_t(512) << 20);
+    auto [alat, at] = codecs.encode_audio_ref(pcm.samples.data(), cut_samples, 2, pcm.rate, e.model.arena, e.stream);
+    MultiRefBlock blk;
+    blk.kind = MultiRefBlock::Kind::audio;
+    blk.audio_latent = std::move(alat);
+    blk.audio_t = at;
+    s.multi_ref_blocks.push_back(std::move(blk));
+    ++s.multi_ref_prompt.standalone_audio_count;
+    log("multi_ref", std::format("audio={} steps={} ({:.2f}s)", i + 1, at, double(at) / 40.0));
+  }
+  out.encode_ms += since_ms(m0);
+}
+
 void pack_dit_request(h3_engine& e, RenderState& s, Codecs& codecs, const ConditioningResult& cond,
                       std::size_t eff_budget_bytes, h3_outputs& out) {
   const auto mark = Clock::now();
   std::optional<Encoded> augmented;
   const Encoded* src_encoded = &cond.source();
-  if (s.has_canvas || !s.refmod_blocks.empty()) {
+  if (s.has_canvas || !s.refmod_blocks.empty() || !s.multi_ref_blocks.empty()) {
     augmented = cond.source();
     if (s.has_canvas) augmented->canvas = s.encoded_canvas;
     if (!s.refmod_blocks.empty()) augmented->refmods = s.refmod_blocks;
+    if (!s.multi_ref_blocks.empty()) augmented->multi_refs = s.multi_ref_blocks;
     src_encoded = &*augmented;
   }
   if (!s.wplan.is_windowed()) {
@@ -954,14 +1055,16 @@ void encode_and_pack(h3_engine& e, RenderState& s, h3_outputs& out) {
   }
 
   Codecs& codecs = ensure_codecs(e);
-  const bool need_video_enc = !s.geometry.sheets.empty() || s.geometry.guide_frames > 0 || s.geometry.has_keyframes() || s.has_canvas;
+  const bool need_video_enc = !s.geometry.sheets.empty() || s.geometry.guide_frames > 0 || s.geometry.has_keyframes() ||
+                              s.has_canvas || !e.options.ref_videos.empty();
   const bool use_dwd = !e.options.dwd_adapter.empty();
   const bool use_img = !use_dwd && s.geometry.video_t == 1 && !e.options.image_vae.empty();
   const bool need_video_dec = !use_dwd && !use_img;
   const bool need_image_dec = use_img;
   const bool need_audio = (s.eff.audio != nullptr && s.geometry.sound_cut > 0) ||
                           (s.eff_pack.audio_mode == AudioMode::generate && s.geometry.audio_t > 0) ||
-                          (s.geometry.is_remake && s.geometry.audio_t > 0 && s.geometry.sound_samples > 0);
+                          (s.geometry.is_remake && s.geometry.audio_t > 0 && s.geometry.sound_samples > 0) ||
+                          !e.options.ref_audios.empty();
   codecs.check_required(need_video_enc, need_video_dec, need_image_dec, need_audio);
   const std::size_t eff_budget_bytes = effective_budget_bytes(e);
   s.wplan = plan_windows(s.geometry.video_t, s.geometry.audio_t, s.geometry.reference_t, e.options.window_frames,
@@ -972,6 +1075,7 @@ void encode_and_pack(h3_engine& e, RenderState& s, h3_outputs& out) {
   ScopeGuard finish_codecs{[&] {
     e.active_gazes = nullptr;
     e.active_keyframes = nullptr;
+    e.active_multi_refs = nullptr;
     e.active_prompt_frames = 0;
     codecs.finish_encode();
   }};
@@ -980,6 +1084,7 @@ void encode_and_pack(h3_engine& e, RenderState& s, h3_outputs& out) {
                           text_encoder::is_nvfp4_precision(e.options.text_precision);
   const std::size_t enc_host_need_bytes = text_is_w4 ? (std::size_t(16) << 30) : (std::size_t(3) << 30);
   if (host_ram_tight_for(enc_host_need_bytes)) release_dit_host_pins(e);
+  encode_multi_refs_stage(e, s, codecs, out);
   const ConditioningResult cond = encode_conditioning(e, s, codecs, out);
   encode_canvas_stage(e, s, codecs, out);
   pack_dit_request(e, s, codecs, cond, eff_budget_bytes, out);

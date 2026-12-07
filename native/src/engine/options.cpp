@@ -61,6 +61,8 @@ struct ParseState {
   bool has_loras = false;
   bool has_knots = false;
   bool has_refmods = false;
+  bool has_ref_videos = false;
+  bool has_ref_audios = false;
 };
 
 std::size_t parse_vram_budget_bytes(std::string_view key, std::string_view value) {
@@ -120,7 +122,7 @@ void apply_sampler(Options& options, std::string_view key, std::string_view valu
       return;
     }
   }
-  fail(key, value, "must be one of lcm euler piflow");
+  fail(key, value, "must be one of lcm euler piflow er_sde");
 }
 
 void apply_pair(Options& options, std::string_view pair, ParseState& state);
@@ -187,8 +189,11 @@ void apply_quant(Options& options, std::string_view value) {
     } else if (type == "int4") {
       options.video_vae_decode = k_vae_int8_file;
       options.vae_decode_precision = vae::DecodePrecision::int4;
+    } else if (type == "fp16") {
+      options.video_vae_decode = k_vae_fp16_file;
+      options.vae_decode_precision = vae::DecodePrecision::fp16;
     } else {
-      fail("quant", value, "vae-video-dec must be one of int8 int8:bf16 int4");
+      fail("quant", value, "vae-video-dec must be one of int8 int8:bf16 int4 fp16");
     }
   } else if (part == "text") {
     if (type == "auto") {
@@ -337,6 +342,56 @@ void apply_refmod(Options& options, std::string_view value, ParseState& state) {
   options.refmods.push_back(spec);
 }
 
+void apply_ref_video(Options& options, std::string_view key, std::string_view value, ParseState& state) {
+  const std::string low = ascii_lower(value);
+  if (low == "none" || low == "off") {
+    options.ref_videos.clear();
+    state.has_ref_videos = true;
+    return;
+  }
+  const std::size_t sep = value.find_last_of("/\\");
+  const std::size_t base_start = (sep == std::string_view::npos) ? 0 : sep + 1;
+  const std::vector<std::string_view> tail = split(value.substr(base_start), ':');
+  if (tail.empty() || tail[0].empty() || tail.size() > 3)
+    fail(key, value, "wanted path[:<float>mp][:audio|mute]");
+  RefVideoSpec spec;
+  spec.path = std::filesystem::path(value.substr(0, base_start + tail[0].size()));
+  for (std::size_t i = 1; i < tail.size(); ++i) {
+    const std::string tok = ascii_lower(tail[i]);
+    if (tok == "audio" || tok == "sound" || tok == "with_audio") {
+      spec.include_audio = true;
+    } else if (tok == "mute" || tok == "noaudio" || tok == "silent") {
+      spec.include_audio = false;
+    } else if (tok.size() > 2 && tok.ends_with("mp")) {
+      spec.megapixels = positive<double>(key, value, tok.substr(0, tok.size() - 2));
+    } else if (tok == "orig" || tok == "auto") {
+      spec.megapixels = 0.0;
+    } else {
+      fail(key, value, "unknown --ref-video modifier (expected <float>mp, orig, audio, or mute)");
+    }
+  }
+  if (!state.has_ref_videos) options.ref_videos.clear();
+  state.has_ref_videos = true;
+  if (options.ref_videos.size() >= 3)
+    fail(key, value, "at most 3 --ref-video inputs are supported");
+  options.ref_videos.push_back(std::move(spec));
+}
+
+void apply_ref_audio(Options& options, std::string_view key, std::string_view value, ParseState& state) {
+  const std::string low = ascii_lower(value);
+  if (low == "none" || low == "off") {
+    options.ref_audios.clear();
+    state.has_ref_audios = true;
+    return;
+  }
+  if (value.empty()) fail(key, value, "missing audio file path");
+  if (!state.has_ref_audios) options.ref_audios.clear();
+  state.has_ref_audios = true;
+  if (options.ref_audios.size() >= 3)
+    fail(key, value, "at most 3 --ref-audio inputs are supported");
+  options.ref_audios.push_back(std::filesystem::path(value));
+}
+
 bool apply_model_option(Options& options, std::string_view key, std::string_view value, ParseState& state) {
   if (key == "preset") { read_preset(options, value, state); return true; }
   if (key == "checkpoint") {
@@ -364,6 +419,8 @@ bool apply_model_option(Options& options, std::string_view key, std::string_view
   else if (key == "capture-hessians") set_path(options.capture_hessians, key, value);
   else if (key == "lora") apply_lora(options, key, value, state);
   else if (key == "refmod") apply_refmod(options, value, state);
+  else if (key == "ref-video") apply_ref_video(options, key, value, state);
+  else if (key == "ref-audio") apply_ref_audio(options, key, value, state);
   else if (key == "dwd-adapter") {
     if (value == "off" || value == "none") options.dwd_adapter.clear();
     else set_path(options.dwd_adapter, key, value);

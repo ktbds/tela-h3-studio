@@ -121,6 +121,7 @@ const char* vae_dec_label(vae::DecodePrecision prec) {
     case vae::DecodePrecision::int8: return "int8";
     case vae::DecodePrecision::int8_bf16: return "int8:bf16";
     case vae::DecodePrecision::int4: return "w4a4";
+    case vae::DecodePrecision::fp16: return "fp16";
   }
   return "int8";
 }
@@ -502,7 +503,8 @@ GazeSet Codecs::gaze(const h3_inputs& in, const Geometry& g, const CodecOpsdSett
 
 Prompt Codecs::encode_prompt(const h3_inputs& in, const Geometry& g, Arena& arena, cudaStream_t stream,
                              bool use_prefix_cache, const GazeSet* gazes, bool capture_saliency,
-                             std::string_view picture_label, const KeyframeInputs* keyframes) {
+                             std::string_view picture_label, const KeyframeInputs* keyframes,
+                             const MultiRefPromptInputs* multi_refs) {
 
   const bool overlapped = g_encode_overlap_count.load(std::memory_order_acquire) > 0;
   if (!overlapped) arena.release();
@@ -559,7 +561,20 @@ Prompt Codecs::encode_prompt(const h3_inputs& in, const Geometry& g, Arena& aren
   clip.prompt = in.prompt;
   clip.has_soundtrack = (in.audio != nullptr && g.sound_cut > 0);
   clip.capture_saliency = capture_saliency;
-  if (sampled_count > 0) {
+  if (multi_refs && !multi_refs->empty()) {
+    clip.has_soundtrack = false;
+    clip.extra_videos.reserve(multi_refs->videos.size());
+    for (const MultiRefPromptVideo& mv : multi_refs->videos) {
+      text_encoder::RefVideoPrompt rvp;
+      rvp.has_audio = mv.has_audio;
+      const std::size_t fbytes = std::size_t(mv.height) * mv.width * 3;
+      rvp.frames.reserve(std::size_t(mv.frames));
+      for (int i = 0; i < mv.frames; ++i)
+        rvp.frames.push_back({mv.rgb.data() + std::size_t(i) * fbytes, mv.height, mv.width, {}});
+      clip.extra_videos.push_back(std::move(rvp));
+    }
+    clip.standalone_audio_count = multi_refs->standalone_audio_count;
+  } else if (sampled_count > 0) {
     const std::size_t fit_frame_bytes = std::size_t(g.guide_height) * g.guide_width * 3;
     clip.guide.reserve(sampled_count);
     for (int i = 0; i < sampled_count; ++i)

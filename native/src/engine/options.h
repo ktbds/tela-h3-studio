@@ -29,6 +29,12 @@ inline constexpr std::string_view k_minimax_image_vae_file = "minimax_h3_image_v
 
 enum class PreviewMode : std::uint8_t { auto_, on, off };
 
+struct RefVideoSpec {
+  std::filesystem::path path;
+  double megapixels = 0.0;  // <= 0 uses ComfyUI adapt_canvas / guide_megapixels
+  bool include_audio = false;
+};
+
 struct Options {
   std::filesystem::path checkpoint;
   std::filesystem::path models;
@@ -43,6 +49,8 @@ struct Options {
   std::filesystem::path capture_hessians;
   std::vector<lora::File> loras;
   std::vector<refmod::Spec> refmods;
+  std::vector<RefVideoSpec> ref_videos;
+  std::vector<std::filesystem::path> ref_audios;
   int device = 0;
   bool is_cache = true;
   bool is_vae_encode_int8 = true;

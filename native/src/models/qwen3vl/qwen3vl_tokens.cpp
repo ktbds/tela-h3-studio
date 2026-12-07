@@ -160,16 +160,38 @@ Tokens present(const Tokenizer& tokenizer, const Clip& clip, int prefix_rows, fl
   Tokens out;
   std::vector<std::pair<int, int>> spans;
   for (const std::string& segment : clip.prefix_segments) append_text(out, tokenizer, segment);
-  if (clip.has_soundtrack) append_text(out, tokenizer, "<Audio 1>: ");
-  if (!clip.guide.empty()) {
-    append_text(out, tokenizer, "<Video 1>: ");
-    const int n = int(clip.guide.size());
-    const int padded = (n % 2 == 1) ? n + 1 : n;
-    for (int i = 0; i < padded; i += 2) {
-      const double t0 = double(std::min(i, n - 1)) / 2.0;
-      const double t1 = double(std::min(i + 1, n - 1)) / 2.0;
-      append_text(out, tokenizer, std::format("<{:.1f} seconds>", (t0 + t1) / 2.0));
-      append_vision(out, clip.guide[i], spans);
+  if (!clip.extra_videos.empty() || clip.standalone_audio_count > 0) {
+    int audio_idx = 0;
+    int video_idx = 0;
+    for (const RefVideoPrompt& rv : clip.extra_videos) {
+      if (rv.has_audio) append_text(out, tokenizer, std::format("<Audio {}>: ", ++audio_idx));
+      if (!rv.frames.empty()) {
+        append_text(out, tokenizer, std::format("<Video {}>: ", ++video_idx));
+        const int n = int(rv.frames.size());
+        const int padded = (n % 2 == 1) ? n + 1 : n;
+        for (int i = 0; i < padded; i += 2) {
+          const double t0 = double(std::min(i, n - 1)) / 2.0;
+          const double t1 = double(std::min(i + 1, n - 1)) / 2.0;
+          append_text(out, tokenizer, std::format("<{:.1f} seconds>", (t0 + t1) / 2.0));
+          append_vision(out, rv.frames[i], spans);
+        }
+      }
+    }
+    for (int a = 0; a < clip.standalone_audio_count; ++a) {
+      append_text(out, tokenizer, std::format("<Audio {}>: ", ++audio_idx));
+    }
+  } else {
+    if (clip.has_soundtrack) append_text(out, tokenizer, "<Audio 1>: ");
+    if (!clip.guide.empty()) {
+      append_text(out, tokenizer, "<Video 1>: ");
+      const int n = int(clip.guide.size());
+      const int padded = (n % 2 == 1) ? n + 1 : n;
+      for (int i = 0; i < padded; i += 2) {
+        const double t0 = double(std::min(i, n - 1)) / 2.0;
+        const double t1 = double(std::min(i + 1, n - 1)) / 2.0;
+        append_text(out, tokenizer, std::format("<{:.1f} seconds>", (t0 + t1) / 2.0));
+        append_vision(out, clip.guide[i], spans);
+      }
     }
   }
 

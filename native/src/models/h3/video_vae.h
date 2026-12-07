@@ -63,6 +63,7 @@ enum class DecodePrecision : std::uint8_t {
   int8,
   int8_bf16,
   int4,
+  fp16,
 };
 
 class Decoder {

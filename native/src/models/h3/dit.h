@@ -39,9 +39,10 @@ enum class Sampler : std::uint8_t {
   lcm,
   euler,
   piflow,
+  er_sde,
 };
 inline constexpr std::pair<std::string_view, Sampler> sampler_names[] = {
-    {"lcm", Sampler::lcm}, {"euler", Sampler::euler}, {"piflow", Sampler::piflow}};
+    {"lcm", Sampler::lcm}, {"euler", Sampler::euler}, {"piflow", Sampler::piflow}, {"er_sde", Sampler::er_sde}};
 int noise_count(Sampler sampler, int steps);
 
 struct Request {
@@ -134,6 +135,8 @@ struct Latents {
   float* clean = nullptr;
   float* mask = nullptr;
   float* step_noise = nullptr;
+  float* er_old_denoised = nullptr;
+  float* er_old_denoised_d = nullptr;
   std::size_t video_floats = 0, floats = 0;
 };
 

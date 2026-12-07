@@ -185,6 +185,10 @@ Cli parse_render(const std::vector<std::string>& args) {
       if (low == "none" || low == "off") cli.refmods.clear();
       else cli.refmods.push_back(val);
       cli.options.push_back("refmod=" + val);
+    } else if (key == "ref-video") {
+      cli.options.push_back("ref-video=" + cur.need(key, eq));
+    } else if (key == "ref-audio") {
+      cli.options.push_back("ref-audio=" + cur.need(key, eq));
     } else if (key == "shots") {
       cli.shots = cur.need(key, eq);
     } else if (key == "prompt") { cli.prompt = cli::resolve_prompt_text(cur.need(key, eq)); cli.has_prompt = true; }

@@ -158,6 +158,58 @@ embed_and_norm0_quant_kernel(const float* __restrict__ z, int T, int H, int W, b
 }
 
 __global__ void __launch_bounds__(256)
+embed_and_norm0_fp16_kernel(const float* __restrict__ z, int T, int H, int W, bool apply_post_quant,
+                            StaticWeights sw, __half* __restrict__ x_out, __half* __restrict__ norm_out) {
+  const int num_patches = T * H * W, rows_per_tile = num_patches + k_dec_suffix_tokens;
+  const int row = blockIdx.x, b = row / rows_per_tile, local_r = row % rows_per_tile;
+  const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
+
+  __shared__ float tok24[k_latent_channels];
+  load_latent_tok24(z, b, local_r, num_patches, apply_post_quant, sw, tok24);
+
+  float v[8], ss = 0.f;
+  __half* x_row = x_out + std::size_t(row) * k_dec_dim;
+  if (local_r < num_patches) {
+#pragma unroll
+    for (int j = 0; j < 8; ++j) {
+      const int ch = warp * 256 + lane + 32 * j;
+      float acc = sw.x_emb_b[ch];
+#pragma unroll
+      for (int c = 0; c < k_latent_channels; ++c) acc = fmaf(tok24[c], sw.x_emb_w[std::size_t(c) * k_dec_dim + ch], acc);
+      const __half h = __float2half_rn(acc);
+      x_row[ch] = h;
+      v[j] = __half2float(h);
+      ss += v[j] * v[j];
+    }
+  } else if (local_r < num_patches + k_dec_reg_tokens) {
+    const float* rt = sw.reg_tokens + std::size_t(local_r - num_patches) * k_dec_dim;
+#pragma unroll
+    for (int j = 0; j < 8; ++j) {
+      const int ch = warp * 256 + lane + 32 * j;
+      const __half h = __float2half_rn(rt[ch]);
+      x_row[ch] = h;
+      v[j] = __half2float(h);
+      ss += v[j] * v[j];
+    }
+  } else {
+#pragma unroll
+    for (int j = 0; j < 8; ++j) {
+      x_row[warp * 256 + lane + 32 * j] = __float2half_rn(0.f);
+      v[j] = 0.f;
+    }
+  }
+
+  __shared__ float wbuf_ss[8];
+  const float rstd = rsqrtf(block_reduce_sum_8(ss, wbuf_ss) * (1.f / float(k_dec_dim)) + k_dec_eps);
+  __half* n_row = norm_out + std::size_t(row) * k_dec_dim;
+#pragma unroll
+  for (int j = 0; j < 8; ++j) {
+    const int ch = warp * 256 + lane + 32 * j;
+    n_row[ch] = __float2half_rn(v[j] * rstd * sw.norm1[ch]);
+  }
+}
+
+__global__ void __launch_bounds__(256)
 embed_and_norm0_quant_int4_kernel(const float* __restrict__ z, int T, int H, int W, bool apply_post_quant,
                                   StaticWeights sw, __half* __restrict__ x_out, std::uint8_t* __restrict__ q_codes,
                                   __half* __restrict__ q_scale_gn, int scale_stride) {
@@ -403,6 +455,14 @@ void launch_embed_norm0_quant(const float* z, int B, int T, int H, int W, bool a
   const int total_rows = B * (T * H * W + k_dec_suffix_tokens);
   embed_and_norm0_quant_kernel<<<total_rows, 256, 0, stream>>>(
       z, T, H, W, apply_post_quant, sw, x_out, q_codes, q_scale);
+  CUDA_CHECK(cudaGetLastError());
+}
+
+void launch_embed_norm0_fp16(const float* z, int B, int T, int H, int W, bool apply_post_quant,
+                             const StaticWeights& sw, __half* x_out, __half* norm_out, cudaStream_t stream) {
+  const int total_rows = B * (T * H * W + k_dec_suffix_tokens);
+  embed_and_norm0_fp16_kernel<<<total_rows, 256, 0, stream>>>(
+      z, T, H, W, apply_post_quant, sw, x_out, norm_out);
   CUDA_CHECK(cudaGetLastError());
 }
 

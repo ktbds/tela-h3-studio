@@ -32,8 +32,15 @@ void launch_build_rope(int B, int T, int H, int W, float2* rope, std::int32_t* s
 void launch_embed_norm0_quant(const float* z, int B, int T, int H, int W, bool apply_post_quant,
                               const StaticWeights& sw, __half* x_out, std::int8_t* q_codes, float* q_scale,
                               cudaStream_t stream);
+void launch_embed_norm0_fp16(const float* z, int B, int T, int H, int W, bool apply_post_quant,
+                             const StaticWeights& sw, __half* x_out, __half* norm_out, cudaStream_t stream);
 void launch_add_scaled_norm_quant(int rows, __half* x, const __nv_bfloat16* y, const float* scale,
                                   const float* next_norm, std::int8_t* q_codes, float* q_scale, cudaStream_t stream);
+void launch_add_scaled_norm_fp16(int rows, __half* x, const __half* y, const float* scale,
+                                 const float* next_norm, __half* norm_out, cudaStream_t stream);
+void launch_swiglu_fp16(const __half* in, __half* out, int rows, int half_cols, cudaStream_t stream);
+void launch_f16_to_bf16(const __half* src, __nv_bfloat16* dst, std::size_t n, cudaStream_t stream);
+void launch_bf16_to_f16(const __nv_bfloat16* src, __half* dst, std::size_t n, cudaStream_t stream);
 
 void launch_quantize_weight_w4a4(const float* w_f32, int rows, int cols, int group, std::uint8_t* q_out,
                                  __half* s_out_gn, cudaStream_t stream);

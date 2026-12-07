@@ -378,10 +378,10 @@ void validate_windows(const Model& model, const Request& base, std::span<const C
     throw std::runtime_error("sampler: sequential window sampling requires populated noise_video");
   if (ctx.has_any_pin && b.latents.mask == nullptr)
     throw std::runtime_error("sampler: arena mask buffer not allocated for carried window pins");
-  if (base.sampler == Sampler::lcm) {
+  if (base.sampler == Sampler::lcm || base.sampler == Sampler::er_sde) {
     const int needed = noise_count(base.sampler, ctx.steps);
     if (int(base.step_noise_video.size()) < needed)
-      throw std::runtime_error("sampler: render_windowed LCM requires step_noise_video for every step");
+      throw std::runtime_error("sampler: render_windowed LCM/ER-SDE requires step_noise_video for every step");
     for (int s = 0; s < needed; ++s) {
       if (base.step_noise_video[s].size() < ctx.total_v_floats)
         throw std::runtime_error("sampler: render_windowed step_noise_video undersized");
@@ -665,16 +665,17 @@ void upload_phase1_window(const Buffers& b, const Request& base, std::span<const
   }
 }
 
-void run_phase1_steps(Model& model, const Request& base, const WindowContext& ctx, std::size_t wi,
-                      std::size_t win_count, bool win_can_reblock, WindowProgress& wp,
+void run_phase1_steps(Model& model, const Request& base, const WindowContext& ctx, const ContextWindow& win,
+                      std::size_t wi, std::size_t win_count, SeqStaging& st, bool win_can_reblock, WindowProgress& wp,
                       std::vector<gpu::Event>& marks, Result& result, cudaStream_t stream) {
   const Buffers& b = model.buffers;
   const bool is_lcm = base.sampler == Sampler::lcm;
+  const bool is_er_sde = base.sampler == Sampler::er_sde;
   const bool defer = !wp.has_step_x0();
   if (defer) marks[0].record(stream);
   for (int step = 0; step < ctx.seq_steps; ++step) {
     perf::Range nvtx_step("dit_step");
-    if (!is_lcm && base.sigmas[step + 1] > 0.f && !(base.sigmas[step] > 0.f))
+    if (!is_lcm && !is_er_sde && base.sigmas[step + 1] > 0.f && !(base.sigmas[step] > 0.f))
       throw std::runtime_error("sampler: render_windowed requires positive sigma_cur for Euler/piFlow step");
     wp.active_unit = int(wi) * ctx.seq_steps + step;
     if (!defer) marks[0].record(stream);
@@ -686,8 +687,27 @@ void run_phase1_steps(Model& model, const Request& base, const WindowContext& ct
     evaluate(model, ctx.win_reqs[wi], step, ctx.win_attn, b.x_in, b.denoised, stream);
     if (detached) model.plan.reblock_cache = std::move(detached);
     mask_output(ctx.win_reqs[wi], b.latents, step, b.denoised, stream);
-    if (is_lcm) step_lcm(base, b.latents, step, b.denoised, b.x, stream);
-    else step_euler(base, b.latents, step, b.denoised, b.x, stream);
+    if (is_lcm) {
+      step_lcm(base, b.latents, step, b.denoised, b.x, stream);
+    } else if (is_er_sde) {
+      if (base.sigmas[step + 1] > 0.f) {
+        const int slot = step & 1;
+        if (st.step_busy[slot]) st.step_ev[slot].sync();
+        if (std::size_t(step) < base.step_noise_video.size() && base.step_noise_video[step].size() >= ctx.total_v_floats) {
+          copy_video(base.step_noise_video[step].data(), base.video_t, win.video_begin, st.step_nv[slot], ctx.win_t, 0, ctx.win_t, ctx.hw);
+          CUDA_CHECK(cudaMemcpyAsync(b.latents.step_noise, st.step_nv[slot], ctx.win_v_floats * sizeof(float), cudaMemcpyHostToDevice, stream));
+        }
+        if (ctx.win_a_floats > 0 && std::size_t(step) < base.step_noise_audio.size() && base.step_noise_audio[step].size() >= ctx.total_a_floats) {
+          copy_audio(base.step_noise_audio[step].data(), base.audio_t, win.audio_begin, st.step_na[slot], ctx.win_audio_t, 0, ctx.win_audio_t);
+          CUDA_CHECK(cudaMemcpyAsync(b.latents.step_noise + ctx.win_v_floats, st.step_na[slot], ctx.win_a_floats * sizeof(float), cudaMemcpyHostToDevice, stream));
+        }
+        st.step_ev[slot].record(stream);
+        st.step_busy[slot] = true;
+      }
+      step_er_sde(base, b.latents, step, b.denoised, b.x, stream, false, step);
+    } else {
+      step_euler(base, b.latents, step, b.denoised, b.x, stream);
+    }
     if (defer) {
       marks[std::size_t(step + 1)].record(stream);
     } else {
@@ -707,8 +727,9 @@ SeqState run_sequential_phase(Model& model, const Request& base, std::span<const
                               WindowProgress& wp, Result& result, cudaStream_t stream) {
   const Buffers& b = model.buffers;
   const int lcm_noises = base.sampler == Sampler::lcm ? std::min(ctx.seq_steps, noise_count(base.sampler, ctx.steps)) : 0;
+  const bool need_step_staging = lcm_noises > 0 || (base.sampler == Sampler::er_sde && ctx.seq_steps > 0);
   SeqStaging st(ctx.win_v_floats, ctx.win_a_floats, b.latents.mask != nullptr, ctx.has_video_mask, ctx.audio_forced,
-                ctx.tail_cond_v, ctx.tail_cond_a, lcm_noises > 0);
+                ctx.tail_cond_v, ctx.tail_cond_a, need_step_staging);
   gpu::StreamSyncGuard stream_guard{stream};
 
   SeqState out{std::vector<float>(ctx.total_v_floats, 0.f),
@@ -732,7 +753,7 @@ SeqState run_sequential_phase(Model& model, const Request& base, std::span<const
 
     const bool win_can_reblock = use_p1_reblock && plan::spark::sparse_rows(win.layout) == ctx.phase1_reblock_sparse;
     if (win_can_reblock) model.plan.reblock_cache = std::move(restore_reblock.phase1);
-    run_phase1_steps(model, base, ctx, wi, windows.size(), win_can_reblock, wp, marks, result, stream);
+    run_phase1_steps(model, base, ctx, win, wi, windows.size(), st, win_can_reblock, wp, marks, result, stream);
     if (win_can_reblock) {
       model.plan.reblock_cache->invalidate(stream);
       restore_reblock.phase1 = std::move(model.plan.reblock_cache);
@@ -836,10 +857,16 @@ void prepare_phase2_state(Model& model, const Request& base, std::span<const Con
   restore_reblock.phase1.reset();
 }
 
+struct JointErSdeState {
+  std::vector<float> old_v, old_d_v;
+  std::vector<float> old_a, old_d_a;
+};
+
 void normalize_and_step_windowed(const Request& base, const WindowContext& ctx, int step,
                                  std::vector<float>& acc_video, std::vector<float>& acc_audio,
                                  const std::vector<float>& w_video, const std::vector<float>& w_audio,
-                                 std::vector<float>& x_video, std::vector<float>& x_audio) {
+                                 std::vector<float>& x_video, std::vector<float>& x_audio,
+                                 JointErSdeState& er_state) {
   const std::size_t f = std::size_t(ctx.hw);
   for (int c = 0; c < latent_channels; ++c) {
     float* ch = acc_video.data() + std::size_t(c) * base.video_t * f;
@@ -875,6 +902,16 @@ void normalize_and_step_windowed(const Request& base, const WindowContext& ctx, 
     if (ctx.total_a_floats > 0) {
       const std::vector<float>& na = base.step_noise_audio[step];
       for (std::size_t i = 0; i < ctx.total_a_floats; ++i) x_audio[i] = blend_f32(sigma_next, na[i], 1.f - sigma_next, acc_audio[i]);
+    }
+  } else if (base.sampler == Sampler::er_sde) {
+    const steps::ErSdeCoeffs c = steps::er_sde_coeffs(base.sigmas.data(), step, step - ctx.seq_steps, base.shift_video);
+    const float* nv = (std::size_t(step) < base.step_noise_video.size()) ? base.step_noise_video[step].data() : nullptr;
+    steps::er_sde_cpu(acc_video.data(), nv, x_video.data(), er_state.old_v.data(), er_state.old_d_v.data(),
+                      ctx.total_v_floats, c);
+    if (ctx.total_a_floats > 0) {
+      const float* na = (std::size_t(step) < base.step_noise_audio.size()) ? base.step_noise_audio[step].data() : nullptr;
+      steps::er_sde_cpu(acc_audio.data(), na, x_audio.data(), er_state.old_a.data(), er_state.old_d_a.data(),
+                        ctx.total_a_floats, c);
     }
   } else {
     if (!(sigma_cur > 0.f)) throw std::runtime_error("sampler: render_windowed requires positive sigma_cur for Euler/piFlow step");
@@ -923,6 +960,13 @@ void run_joint_phase(Model& model, const Request& base, std::span<const ContextW
   if (ctx.phase2_disable_mask) phase2_latents.mask = nullptr;
   std::vector<float> acc_video(ctx.total_v_floats, 0.f), acc_audio(ctx.total_a_floats, 0.f);
   std::vector<float> w_video(base.video_t, 0.f), w_audio(base.audio_t, 0.f), prev_den_v(ctx.win_v_floats);
+  JointErSdeState er_state;
+  if (base.sampler == Sampler::er_sde) {
+    er_state.old_v.assign(ctx.total_v_floats, 0.f);
+    er_state.old_d_v.assign(ctx.total_v_floats, 0.f);
+    er_state.old_a.assign(ctx.total_a_floats, 0.f);
+    er_state.old_d_a.assign(ctx.total_a_floats, 0.f);
+  }
   const std::size_t clean_a_slot = (ctx.audio_forced && phase2_latents.mask != nullptr) ? ctx.win_a_floats : 0;
   const std::size_t mask_v_slot = (ctx.has_video_mask && phase2_latents.mask != nullptr) ? ctx.win_v_floats : 0;
   const std::size_t den_a_slot = (!ctx.audio_forced) ? ctx.win_a_floats : 0;
@@ -991,7 +1035,7 @@ void run_joint_phase(Model& model, const Request& base, std::span<const ContextW
     }
     if (has_pending) retire(pending_wi, pending_slot);
 
-    normalize_and_step_windowed(base, ctx, step, acc_video, acc_audio, w_video, w_audio, x_video, x_audio);
+    normalize_and_step_windowed(base, ctx, step, acc_video, acc_audio, w_video, w_audio, x_video, x_audio, er_state);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - step_t0).count();
     result.step_ms.push_back(ms);
     const int done_unit = int(windows.size()) * ctx.seq_steps + (step - ctx.seq_steps + 1) * int(windows.size()) - 1;

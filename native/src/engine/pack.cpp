@@ -290,6 +290,17 @@ void check_pieces(const Encoded& e, const Geometry& g, AudioMode audio_mode) {
       grid(label, rm.t, rm.h, rm.w, rm.latent.size(), rm.t, rm.h, rm.w);
     }
   }
+  for (std::size_t i = 0; i < e.multi_refs.size(); ++i) {
+    const MultiRefBlock& mr = e.multi_refs[i];
+    const std::string label = "multi_ref " + std::to_string(i + 1);
+    if (mr.kind == MultiRefBlock::Kind::video) {
+      if (mr.t < 1 || mr.h <= 0 || mr.w <= 0 || mr.h % patch != 0 || mr.w % patch != 0)
+        refuse(label + " video has invalid shape " + std::to_string(mr.t) + "x" + std::to_string(mr.h) + "x" + std::to_string(mr.w));
+      grid(label, mr.t, mr.h, mr.w, mr.video_latent.size(), mr.t, mr.h, mr.w);
+    }
+    if (mr.audio_t > 0 && mr.audio_latent.size() != latent_size(mr.audio_t))
+      refuse(label + " audio has " + std::to_string(mr.audio_t) + " steps and " + std::to_string(mr.audio_latent.size()) + " floats");
+  }
 }
 
 struct PackedKeyframe {
@@ -302,6 +313,14 @@ struct PackedRefMod {
   refmod::Kind kind = refmod::Kind::image;
   int t = 1, h = 0, w = 0;
   std::span<const float> rows;
+};
+
+struct PackedMultiRef {
+  MultiRefBlock::Kind kind = MultiRefBlock::Kind::video;
+  int t = 0, h = 0, w = 0;
+  std::span<const float> video_rows;
+  int audio_t = 0;
+  std::span<const float> audio_rows;
 };
 
 struct SequenceSlice {
@@ -323,6 +342,7 @@ struct SequenceSlice {
   bool pcrg_active = false;
   std::span<const std::uint8_t> pcrg_keep;
   std::span<const std::uint8_t> pcrg_cache;
+  std::span<const PackedMultiRef> multi_refs;
   std::span<const PackedRefMod> refmods;
   double rope_shift = 0.0;
   bool is_remake = false;
@@ -340,6 +360,11 @@ double refmod_time_span(const PackedRefMod& rm) {
   return double(rm.t);
 }
 
+double multi_ref_time_span(const PackedMultiRef& mr) {
+  if (mr.kind == MultiRefBlock::Kind::video) return std::max(double(mr.audio_t), time_span(mr.t));
+  return double(mr.audio_t);
+}
+
 PackedSequence build_sequence(const SequenceSlice& s, bool build_cond = true) {
   const int text_rows = int(s.prompt_tags.size());
   Sequence seq;
@@ -347,9 +372,12 @@ PackedSequence build_sequence(const SequenceSlice& s, bool build_cond = true) {
   const double guide_span = s.has_guide ? time_span(s.guide_t) : 0.0;
   const double sheets_cursor = double(text_rows) + (s.is_remake ? guide_span : 0.0);
   const double ref_cursor = s.is_remake ? double(text_rows) : (double(text_rows) + double(s.sheets.size()) + s.rope_shift);
-  const double refmod_cursor =
+  const double multi_ref_cursor =
       s.is_remake ? (sheets_cursor + double(s.sheets.size()) + s.rope_shift)
                   : (ref_cursor + std::max(s.has_ref_audio ? double(s.ref_audio_t) : 0.0, guide_span));
+  double multi_ref_span = 0.0;
+  for (const PackedMultiRef& mr : s.multi_refs) multi_ref_span += multi_ref_time_span(mr);
+  const double refmod_cursor = multi_ref_cursor + multi_ref_span;
   double refmod_span = 0.0;
   for (const PackedRefMod& rm : s.refmods) refmod_span += refmod_time_span(rm);
   const double target_cursor = refmod_cursor + refmod_span;
@@ -385,6 +413,18 @@ PackedSequence build_sequence(const SequenceSlice& s, bool build_cond = true) {
     }
     emit_guide();
   }
+  double mr_cursor = multi_ref_cursor;
+  for (const PackedMultiRef& mr : s.multi_refs) {
+    if (mr.kind == MultiRefBlock::Kind::video) {
+      const Frame rf = frame_of(mr.h, mr.w);
+      if (mr.audio_t > 0) seq.audio(Kind::ref_audio, mr.audio_t, mr_cursor, rf.col_at.front(), rf.col_at.back());
+      seq.video(Kind::ref_img, mr.t, rf, mr_cursor);
+      mr_cursor += std::max(double(mr.audio_t), time_span(mr.t));
+    } else if (mr.audio_t > 0) {
+      seq.audio(Kind::ref_audio, mr.audio_t, mr_cursor, s.target.col_at.front(), s.target.col_at.back());
+      mr_cursor += double(mr.audio_t);
+    }
+  }
   double rm_cursor = refmod_cursor;
   for (const PackedRefMod& rm : s.refmods) {
     if (rm.kind == refmod::Kind::audio) {
@@ -407,6 +447,12 @@ PackedSequence build_sequence(const SequenceSlice& s, bool build_cond = true) {
   if (!s.is_remake && emit_guide_tail) append_filtered(out.cond_video, s.guide_rows, guide_tail);
   if (!s.is_remake && s.has_ref_audio && s.ref_audio_t > 0)
     out.cond_audio.insert(out.cond_audio.end(), s.ref_audio_rows.begin(), s.ref_audio_rows.end());
+  for (const PackedMultiRef& mr : s.multi_refs) {
+    if (mr.kind == MultiRefBlock::Kind::video)
+      out.cond_video.insert(out.cond_video.end(), mr.video_rows.begin(), mr.video_rows.end());
+    if (mr.audio_t > 0)
+      out.cond_audio.insert(out.cond_audio.end(), mr.audio_rows.begin(), mr.audio_rows.end());
+  }
   for (const PackedRefMod& rm : s.refmods) {
     if (rm.kind == refmod::Kind::audio)
       out.cond_audio.insert(out.cond_audio.end(), rm.rows.begin(), rm.rows.end());
@@ -414,6 +460,33 @@ PackedSequence build_sequence(const SequenceSlice& s, bool build_cond = true) {
       out.cond_video.insert(out.cond_video.end(), rm.rows.begin(), rm.rows.end());
   }
   return out;
+}
+
+struct MultiRefRowsStorage {
+  std::vector<std::vector<float>> video_rows;
+  std::vector<std::vector<float>> audio_rows;
+  std::vector<PackedMultiRef> views;
+};
+
+MultiRefRowsStorage build_multi_ref_rows(std::span<const MultiRefBlock> blocks, float visual_aug,
+                                         float audio_aug, std::uint64_t seed) {
+  MultiRefRowsStorage st;
+  st.video_rows.resize(blocks.size());
+  st.audio_rows.resize(blocks.size());
+  st.views.reserve(blocks.size());
+  for (std::size_t i = 0; i < blocks.size(); ++i) {
+    const MultiRefBlock& mr = blocks[i];
+    if (mr.kind == MultiRefBlock::Kind::video) {
+      st.video_rows[i] = patchify(mr.video_latent, mr.t, mr.h, mr.w);
+      augment(st.video_rows[i], visual_aug, seed, cond_video_stream);
+    }
+    if (mr.audio_t > 0) {
+      st.audio_rows[i] = audio_rows(mr.audio_latent, mr.audio_t);
+      augment(st.audio_rows[i], audio_aug, seed, cond_audio_stream);
+    }
+    st.views.push_back({mr.kind, mr.t, mr.h, mr.w, st.video_rows[i], mr.audio_t, st.audio_rows[i]});
+  }
+  return st;
 }
 
 std::vector<std::vector<float>> build_refmod_rows(std::span<const RefModBlock> refmods, float visual_aug,
@@ -549,6 +622,7 @@ model::Request pack(const Encoded& e, const h3_inputs& inputs, const PackSetting
   const std::vector<std::vector<float>> kf_rows = build_cond_rows<Keyframe>(e.keyframes, settings.visual_aug, seed);
   const std::vector<std::vector<float>> rm_rows = build_refmod_rows(e.refmods, settings.visual_aug, settings.audio_aug, seed);
   const std::vector<PackedRefMod> packed_rms = pack_refmod_views(e.refmods, rm_rows);
+  const MultiRefRowsStorage mr_storage = build_multi_ref_rows(e.multi_refs, settings.visual_aug, settings.audio_aug, seed);
   std::vector<float> ref_audio_rows;
   if (has_ref_audio) {
     ref_audio_rows = audio_rows(e.sound.reference, e.sound.reference_t);
@@ -578,6 +652,7 @@ model::Request pack(const Encoded& e, const h3_inputs& inputs, const PackSetting
       .pcrg_active = pcrg.active,
       .pcrg_keep = pcrg.keep_only,
       .pcrg_cache = pcrg.cache_only,
+      .multi_refs = mr_storage.views,
       .refmods = packed_rms,
       .rope_shift = 0.0,
       .is_remake = g.is_remake,
@@ -695,6 +770,7 @@ struct WindowPackShared {
   std::span<const Sheet> sheets;
   const std::vector<std::vector<float>>& sheet_rows;
   const std::vector<std::vector<float>>& keyframe_rows;
+  std::span<const PackedMultiRef> multi_refs;
   std::span<const PackedRefMod> refmods;
   const Frame& target;
   const Frame& guide;
@@ -765,6 +841,7 @@ PackedWindow pack_single_window(const WindowPackShared& sh, const Window& win, c
       .ref_audio_t = win.ref_audio_len, .ref_audio_rows = win_ref_audio_rows, .has_guide = sh.has_guide,
       .guide = sh.guide, .guide_t = g_len, .guide_rows = win_guide_rows, .guide_keep = win_keep,
       .pcrg_active = sh.pcrg.active, .pcrg_keep = win_pcrg_keep, .pcrg_cache = win_pcrg_cache,
+      .multi_refs = sh.multi_refs,
       .refmods = sh.refmods,
       .rope_shift = is_window_rope_global ? win.time_origin : 0.0,
       .is_remake = sh.g.is_remake,
@@ -884,13 +961,14 @@ WindowPackContext pack_windows(const Encoded& e, const h3_inputs& inputs, const 
   const std::vector<std::vector<float>> kf_rows_list = build_cond_rows<Keyframe>(e.keyframes, settings.visual_aug, seed);
   const std::vector<std::vector<float>> rm_rows_list = build_refmod_rows(e.refmods, settings.visual_aug, settings.audio_aug, seed);
   const std::vector<PackedRefMod> packed_rms = pack_refmod_views(e.refmods, rm_rows_list);
+  const MultiRefRowsStorage mr_storage = build_multi_ref_rows(e.multi_refs, settings.visual_aug, settings.audio_aug, seed);
   std::vector<float> full_ref_audio_rows;
   if (has_ref_audio) {
     full_ref_audio_rows = audio_rows(e.sound.reference, e.sound.reference_t);
     augment(full_ref_audio_rows, settings.audio_aug, seed, cond_audio_stream);
   }
 
-  const WindowPackShared shared{e, g, sheets, sheet_rows_list, kf_rows_list, packed_rms, target, guide, pcrg,
+  const WindowPackShared shared{e, g, sheets, sheet_rows_list, kf_rows_list, mr_storage.views, packed_rms, target, guide, pcrg,
                                 full_guide_rows, full_ref_audio_rows, has_guide, has_ref_audio};
   const bool has_sparse_guide = has_guide && (!e.guide.keep.empty() || !e.guide.cache.empty());
   WindowPackContext ctx;
